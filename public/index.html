@@ -14,8 +14,12 @@
     <h1>Sight Reading</h1>
     <span id="midiChip" class="chip">Checking for piano…</span>
   </header>
-  <p class="sub">Play the note on the staff. Get 2 stars in a round of 20 or more to unlock the next level.</p>
-  <div id="lengths" class="lengths"></div>
+  <div id="modes" class="tabs"></div>
+  <p id="modeHelp" class="sub"></p>
+  <div class="pickers">
+    <div id="lengths" class="picker"></div>
+    <div id="tempos" class="picker"></div>
+  </div>
   <div id="levels" class="levels"></div>
   <p class="foot"><a href="test.html">Piano connection test</a></p>
 </section>
@@ -26,8 +30,8 @@
     <button id="quit" class="ghost">✕</button>
     <div id="levelName" class="levelName"></div>
     <div class="stats">
-      <span id="progress">1 / 20</span>
-      <span id="streak">🔥 0</span>
+      <span id="progress"></span>
+      <span id="streak"></span>
     </div>
   </header>
   <div class="bar"><div id="bar"></div></div>
@@ -41,11 +45,7 @@
   <div class="resultsCard">
     <div id="stars" class="stars"></div>
     <h2 id="resultTitle"></h2>
-    <div class="resultStats">
-      <div><b id="accuracy"></b><span>right first try</span></div>
-      <div><b id="avgTime"></b><span>average per note</span></div>
-      <div><b id="bestStreak"></b><span>best streak</span></div>
-    </div>
+    <div id="resultStats" class="resultStats"></div>
     <div id="missed" class="missed"></div>
     <div class="buttons">
       <button id="again">Play again</button>

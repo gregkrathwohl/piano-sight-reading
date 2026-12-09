@@ -83,5 +83,10 @@ button.ghost { background: transparent; }
 .missed { font-size: 15px; color: #8a4b00; min-height: 20px; margin-bottom: 16px; }
 .buttons { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
 
-/* Round length picker */
-.lengths { display: flex; gap: 8px; margin: 0 20px 16px; }
+/* Menu: mode tabs and pickers */
+.tabs { display: flex; gap: 8px; margin: 0 20px 8px; }
+.tabs button { font-size: 18px; font-weight: 600; }
+.pickers { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0 20px 16px; }
+.picker { display: flex; gap: 8px; }
+.feedback.warn { color: #c77700; }
+#staff.wide { max-width: 1000px; }

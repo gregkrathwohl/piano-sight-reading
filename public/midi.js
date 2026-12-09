@@ -1,5 +1,5 @@
 // Connects to every MIDI input the browser can see and reports note-on events.
-// onNote(midiNumber, velocity) fires for each key press.
+// onNote(midiNumber, velocity, timeMs) fires for each key press; timeMs is on the performance.now() clock.
 // onStatus({ supported, inputs: [names], error }) fires whenever the device list changes.
 export async function initMIDI(onNote, onStatus) {
   if (!navigator.requestMIDIAccess) {
@@ -21,7 +21,7 @@ export async function initMIDI(onNote, onStatus) {
       input.onmidimessage = (e) => {
         const [status, note, velocity] = e.data;
         const type = status & 0xf0;
-        if (type === 0x90 && velocity > 0) onNote(note, velocity);
+        if (type === 0x90 && velocity > 0) onNote(note, velocity, e.timeStamp || performance.now());
       };
     }
     onStatus({ supported: true, inputs: names, error: null });

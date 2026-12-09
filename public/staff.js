@@ -1,0 +1,77 @@
+// Drawing music notation as SVG strings.
+// One coordinate system for a grand staff; single clefs crop the viewBox (see VIEW_Y).
+// A "step" counts white keys: octave * 7 + letter index (C4 = 28, middle C).
+
+export const HALF = 6; // pixels per step; one staff space = 12px
+const TREBLE_BOTTOM = 100; // y of the E4 line
+const BASS_BOTTOM = 196; // y of the G2 line
+const E4 = 30;
+const G2 = 18;
+
+export const yTreble = (step) => TREBLE_BOTTOM - (step - E4) * HALF;
+export const yBass = (step) => BASS_BOTTOM - (step - G2) * HALF;
+
+// [top, height] of the visible area for each clef.
+export const VIEW_Y = { treble: [10, 150], bass: [106, 150], grand: [10, 246] };
+
+// In a grand staff, middle C and above go on the treble staff.
+export const onTreble = (clef, step) => clef === 'treble' || (clef === 'grand' && step >= 28);
+export const noteY = (clef, step) => (onTreble(clef, step) ? yTreble(step) : yBass(step));
+// Stems go down from the middle line up.
+export const stemUp = (clef, step) => (onTreble(clef, step) ? step < 34 : step < 22);
+
+const line = (y, x1, x2, width = 1.4) =>
+  `<line x1="${x1}" x2="${x2}" y1="${y}" y2="${y}" stroke="#333" stroke-width="${width}"/>`;
+
+// Staff lines and clefs. Noto Music glyphs at 48px; offsets measured from the glyph ink.
+export function staffLines(clef, x1, x2) {
+  const parts = [];
+  if (clef !== 'bass') {
+    for (let i = 0; i < 5; i++) parts.push(line(TREBLE_BOTTOM - i * 2 * HALF, x1, x2));
+    parts.push(`<text x="${x1 + 6}" y="${yTreble(32) + 11}" class="clef" font-size="48">𝄞</text>`);
+  }
+  if (clef !== 'treble') {
+    for (let i = 0; i < 5; i++) parts.push(line(BASS_BOTTOM - i * 2 * HALF, x1, x2));
+    parts.push(`<text x="${x1 + 6}" y="${yBass(26) + 43}" class="clef" font-size="48">𝄢</text>`);
+  }
+  if (clef === 'grand') {
+    parts.push(`<line x1="${x1}" x2="${x1}" y1="${yTreble(38)}" y2="${yBass(18)}" stroke="#333" stroke-width="2"/>`);
+  }
+  return parts.join('');
+}
+
+// Short lines for notes above or below the staff.
+export function ledgerLines(clef, step, x) {
+  const treble = onTreble(clef, step);
+  const toY = treble ? yTreble : yBass;
+  const bottom = treble ? E4 : G2;
+  const top = bottom + 8;
+  const parts = [];
+  for (let s = bottom - 2; s >= step; s -= 2) parts.push(line(toY(s), x - 15, x + 15));
+  for (let s = top + 2; s <= step; s += 2) parts.push(line(toY(s), x - 15, x + 15));
+  return parts.join('');
+}
+
+// Whole note: a solid oval with a tilted hole.
+export function wholeNote(x, y, color) {
+  return (
+    `<g transform="translate(${x} ${y})">` +
+    `<ellipse rx="9" ry="6.2" fill="${color}"/>` +
+    `<ellipse rx="4.6" ry="3.2" transform="rotate(-35)" fill="#f6f3ee"/>` +
+    `</g>`
+  );
+}
+
+// Quarter note in currentColor, so callers can recolor it with style.color.
+export function quarterNote(x, y, up) {
+  const stem = up
+    ? `<line x1="${x + 6.8}" x2="${x + 6.8}" y1="${y - 1}" y2="${y - 40}" stroke="currentColor" stroke-width="1.6"/>`
+    : `<line x1="${x - 6.8}" x2="${x - 6.8}" y1="${y + 1}" y2="${y + 40}" stroke="currentColor" stroke-width="1.6"/>`;
+  return `<ellipse cx="${x}" cy="${y}" rx="7.8" ry="5.6" transform="rotate(-20 ${x} ${y})" fill="currentColor"/>` + stem;
+}
+
+export function accidental(x, y, acc, color) {
+  const sign = acc === 1 ? '♯' : '♭';
+  const dy = acc === 1 ? 7 : 3;
+  return `<text x="${x}" y="${y + dy}" class="clef" font-size="48" fill="${color}">${sign}</text>`;
+}
