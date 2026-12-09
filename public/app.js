@@ -1,23 +1,37 @@
-import { initMIDI, midiName } from './midi.js';
-import { $, show, starText, buildKeyboard, flashKey } from './ui.js';
-import * as S from './staff.js';
-import { noteLabel, randomNote } from './notes.js';
-import { startReadAhead, stopReadAhead, quitReadAhead, readAheadNote, readAheadRunning } from './readahead.js';
+import { initMIDI, midiName } from './midi.js?v=dev';
+import { $, show, starText, buildKeyboard, flashKey } from './ui.js?v=dev';
+import * as S from './staff.js?v=dev';
+import { noteLabel, randomNote, fingerFor } from './notes.js?v=dev';
+import { startReadAhead, stopReadAhead, quitReadAhead, readAheadNote, readAheadRunning } from './readahead.js?v=dev';
 
 // ---------- Modes and levels ----------
+// Hand-position advice shown above the staff, plus five-finger positions for finger numbers.
+const RH_C = { base: 'C4', side: 'right' };
+const LH_C = { base: 'C3', side: 'left' };
+const TIPS = {
+  rhC: 'Right hand C position: thumb on middle C, one finger per key. C=1, D=2, E=3, F=4, G=5. Your hand never has to move.',
+  lhC: 'Left hand C position: pinky on the C below middle C, one finger per key. C=5, D=4, E=3, F=2, G=1.',
+  octave: 'More notes than fingers. Start in C position (thumb on middle C). For A, B and high C, slide your hand up, then come back. Keep your eyes on the music, not your hand.',
+  lhWide: 'Left hand: start in C position (pinky on C3). Slide down for F, G, A, B below it, and up toward middle C.',
+  staff: 'Read the distance, not each name: a step goes to the next key, a skip jumps over one. Let your hand move with the line.',
+  both: 'Right hand plays the treble staff, left hand plays the bass staff. Middle C belongs to the right hand here.',
+  ledger: 'Count ledger lines from the staff: the first line below the treble staff is middle C; the first above is A5.',
+  acc: 'A sharp (♯) is the key just to the right, usually black. A flat (♭) is the key just to the left.',
+};
+
 const MODES = {
   notes: {
     name: 'Note by note',
     help: 'One note at a time. Play it, and the next one appears.',
     levels: [
-      { title: 'Middle C position', desc: 'Right hand, C to G', clef: 'treble', lo: 'C4', hi: 'G4' },
-      { title: 'Treble octave', desc: 'Middle C up to C5', clef: 'treble', lo: 'C4', hi: 'C5' },
-      { title: 'Whole treble staff', desc: 'Middle C up to G5', clef: 'treble', lo: 'C4', hi: 'G5' },
-      { title: 'Bass C position', desc: 'Left hand, C3 to G3', clef: 'bass', lo: 'C3', hi: 'G3' },
-      { title: 'Whole bass staff', desc: 'F2 up to middle C', clef: 'bass', lo: 'F2', hi: 'C4' },
-      { title: 'Both clefs', desc: 'Jump between hands', clef: 'grand', lo: 'F2', hi: 'G5' },
-      { title: 'Ledger lines', desc: 'C2 to C6', clef: 'grand', lo: 'C2', hi: 'C6' },
-      { title: 'Sharps and flats', desc: 'Both clefs with accidentals', clef: 'grand', lo: 'F2', hi: 'G5', acc: true },
+      { title: 'Middle C position', desc: 'Right hand, C to G', clef: 'treble', lo: 'C4', hi: 'G4', hand: RH_C, tip: TIPS.rhC },
+      { title: 'Treble octave', desc: 'Middle C up to C5', clef: 'treble', lo: 'C4', hi: 'C5', tip: TIPS.octave },
+      { title: 'Whole treble staff', desc: 'Middle C up to G5', clef: 'treble', lo: 'C4', hi: 'G5', tip: TIPS.staff },
+      { title: 'Bass C position', desc: 'Left hand, C3 to G3', clef: 'bass', lo: 'C3', hi: 'G3', hand: LH_C, tip: TIPS.lhC },
+      { title: 'Whole bass staff', desc: 'F2 up to middle C', clef: 'bass', lo: 'F2', hi: 'C4', tip: TIPS.lhWide },
+      { title: 'Both clefs', desc: 'Jump between hands', clef: 'grand', lo: 'F2', hi: 'G5', tip: TIPS.both },
+      { title: 'Ledger lines', desc: 'C2 to C6', clef: 'grand', lo: 'C2', hi: 'C6', tip: TIPS.ledger },
+      { title: 'Sharps and flats', desc: 'Both clefs with accidentals', clef: 'grand', lo: 'F2', hi: 'G5', acc: true, tip: TIPS.acc },
     ],
     lengths: [20, 50, Infinity],
     lengthLabel: (n) => `${n} notes`,
@@ -26,13 +40,13 @@ const MODES = {
     name: 'Read ahead',
     help: 'A melody scrolls toward the blue line. Play each note as it crosses, in time with the click.',
     levels: [
-      { title: 'First steps', desc: 'Right hand C to G, stepping', clef: 'treble', lo: 'C4', hi: 'G4', motion: 'steps' },
-      { title: 'Steps and skips', desc: 'Right hand C to G', clef: 'treble', lo: 'C4', hi: 'G4', motion: 'skips' },
-      { title: 'Treble octave', desc: 'Middle C up to C5', clef: 'treble', lo: 'C4', hi: 'C5', motion: 'skips' },
-      { title: 'Left hand steps', desc: 'Bass C to G, stepping', clef: 'bass', lo: 'C3', hi: 'G3', motion: 'steps' },
-      { title: 'Left hand skips', desc: 'Bass C to G', clef: 'bass', lo: 'C3', hi: 'G3', motion: 'skips' },
-      { title: 'Treble with leaps', desc: 'Middle C up to G5', clef: 'treble', lo: 'C4', hi: 'G5', motion: 'leaps' },
-      { title: 'Bass with leaps', desc: 'F2 up to middle C', clef: 'bass', lo: 'F2', hi: 'C4', motion: 'leaps' },
+      { title: 'First steps', desc: 'Right hand C to G, stepping', clef: 'treble', lo: 'C4', hi: 'G4', motion: 'steps', hand: RH_C, tip: TIPS.rhC },
+      { title: 'Steps and skips', desc: 'Right hand C to G', clef: 'treble', lo: 'C4', hi: 'G4', motion: 'skips', hand: RH_C, tip: TIPS.rhC },
+      { title: 'Treble octave', desc: 'Middle C up to C5', clef: 'treble', lo: 'C4', hi: 'C5', motion: 'skips', tip: TIPS.octave },
+      { title: 'Left hand steps', desc: 'Bass C to G, stepping', clef: 'bass', lo: 'C3', hi: 'G3', motion: 'steps', hand: LH_C, tip: TIPS.lhC },
+      { title: 'Left hand skips', desc: 'Bass C to G', clef: 'bass', lo: 'C3', hi: 'G3', motion: 'skips', hand: LH_C, tip: TIPS.lhC },
+      { title: 'Treble with leaps', desc: 'Middle C up to G5', clef: 'treble', lo: 'C4', hi: 'G5', motion: 'leaps', tip: TIPS.staff },
+      { title: 'Bass with leaps', desc: 'F2 up to middle C', clef: 'bass', lo: 'F2', hi: 'C4', motion: 'leaps', tip: TIPS.lhWide },
     ],
     lengths: [8, 16, Infinity],
     lengthLabel: (n) => `${n} bars`,
@@ -47,6 +61,8 @@ progress.mode ??= 'notes';
 progress.stars ??= {}; // note-by-note stars, by level index
 progress.length ??= 20;
 progress.read ??= { stars: {}, length: 8, bpm: 60 };
+progress.read.click ??= 'tablet';
+progress.fingers ??= true;
 const saveProgress = () => localStorage.setItem(STORE_KEY, JSON.stringify(progress));
 
 const modeState = (mode) =>
@@ -72,6 +88,8 @@ function drawSingle(clef, note, color = '#111') {
     html += S.ledgerLines(clef, note.step, NOTE_X);
     if (note.acc) html += S.accidental(NOTE_X - 30, y, note.acc, color);
     html += S.wholeNote(NOTE_X, y, color);
+    const finger = progress.fingers && fingerFor(game.level, note.step);
+    if (finger) html += `<text x="${NOTE_X}" y="${(clef === 'bass' ? S.yBass(26) : S.yTreble(38)) - 22}" class="finger" text-anchor="middle">${finger}</text>`;
   }
   svg.innerHTML = html;
 }
@@ -190,6 +208,8 @@ function startRead() {
     bpm: progress.read.bpm,
     bars: game.length,
     onFinish: finishRead,
+    clickMode: progress.read.click,
+    fingers: progress.fingers,
   });
 }
 
@@ -227,6 +247,8 @@ function startLevel(mode, index) {
   $('levelName').textContent = `${index + 1}. ${level.title}`;
   $('feedback').innerHTML = '&nbsp;';
   $('feedback').className = 'feedback';
+  $('tip').textContent = level.tip || '';
+  $('tip').classList.toggle('hidden', !level.tip);
   buildKeyboard(level, onKey);
   show('game');
   mode === 'notes' ? startNotes() : startRead();
@@ -279,6 +301,10 @@ function renderMenu() {
     (n) => { st.length = n === Infinity ? 'endless' : n; });
   $('tempos').classList.toggle('hidden', !m.tempos);
   if (m.tempos) picker('tempos', m.tempos, progress.read.bpm, (b) => `${b} BPM`, (b) => { progress.read.bpm = b; });
+  $('clicks').classList.toggle('hidden', mode !== 'read');
+  const CLICKS = { tablet: 'Click: tablet', piano: 'Click: piano', both: 'Click: both', off: 'No click' };
+  if (mode === 'read') picker('clicks', Object.keys(CLICKS), progress.read.click, (k) => CLICKS[k], (k) => { progress.read.click = k; });
+  picker('fingers', [true, false], progress.fingers, (on) => (on ? 'Finger numbers' : 'No finger numbers'), (on) => { progress.fingers = on; });
 
   const box = $('levels');
   box.innerHTML = '';

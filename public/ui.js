@@ -1,5 +1,5 @@
 // Shared screen helpers, sound, and the on-screen keyboard.
-import { SEMITONES, stepOf } from './notes.js';
+import { SEMITONES, stepOf } from './notes.js?v=dev';
 
 export const $ = (id) => document.getElementById(id);
 export const show = (id) => {

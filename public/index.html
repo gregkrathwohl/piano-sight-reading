@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <title>Sight Reading</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=dev">
 </head>
 <body>
 
@@ -19,6 +19,8 @@
   <div class="pickers">
     <div id="lengths" class="picker"></div>
     <div id="tempos" class="picker"></div>
+    <div id="clicks" class="picker"></div>
+    <div id="fingers" class="picker"></div>
   </div>
   <div id="levels" class="levels"></div>
   <p class="foot"><a href="test.html">Piano connection test</a></p>
@@ -35,7 +37,9 @@
     </div>
   </header>
   <div class="bar"><div id="bar"></div></div>
+  <div id="tip" class="tip hidden"></div>
   <div class="staffWrap"><svg id="staff" xmlns="http://www.w3.org/2000/svg"></svg></div>
+  <div id="beats" class="beats hidden"><span>1</span><span>2</span><span>3</span><span>4</span></div>
   <div id="feedback" class="feedback">&nbsp;</div>
   <div id="keyboard" class="keyboard"></div>
 </section>
@@ -55,6 +59,6 @@
   </div>
 </section>
 
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=dev"></script>
 </body>
 </html>

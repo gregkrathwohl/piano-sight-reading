@@ -1,9 +1,9 @@
 // "Read ahead" mode: a melody scrolls past a fixed playhead to a metronome.
 // Play each note as it crosses the line; graded on pitch and timing.
-import { $, audioCtx, click, flashKey } from './ui.js';
-import * as S from './staff.js';
-import { melody, noteLabel } from './notes.js';
-import { midiName } from './midi.js';
+import { $, audioCtx, click, flashKey } from './ui.js?v=dev';
+import * as S from './staff.js?v=dev';
+import { melody, noteLabel, fingerFor } from './notes.js?v=dev';
+import { midiName, pianoClick, hasOutput } from './midi.js?v=dev';
 
 const WIDTH = 640; // viewBox width
 const PLAY_X = 150; // where the playhead sits
@@ -19,12 +19,13 @@ const COLORS = { hit: '#1d7a3a', loose: '#c77700', wrong: '#b3261e', miss: '#b32
 let run = null;
 
 // bars: number of 4-beat bars, or Infinity. onFinish(stats) runs when the round ends.
-export function startReadAhead(level, { bpm, bars, onFinish }) {
+// clickMode: 'tablet', 'piano', 'both' or 'off'. fingers: draw finger numbers when the level has a hand position.
+export function startReadAhead(level, { bpm, bars, onFinish, clickMode = 'tablet', fingers = true }) {
   stopReadAhead();
   audioCtx(); // unlock sound inside the tap that started the round
   const spb = 60000 / bpm;
   run = {
-    level, bars, spb, onFinish,
+    level, bars, spb, onFinish, clickMode, fingers,
     totalBeats: bars * 4,
     next: melody(level),
     notes: [], // { beat, note, el, result }
@@ -45,16 +46,18 @@ export function startReadAhead(level, { bpm, bars, onFinish }) {
   svg.innerHTML =
     `<defs><clipPath id="raClip"><rect x="${CLIP_X}" y="${vy}" width="${WIDTH - CLIP_X}" height="${vh}"/></clipPath></defs>` +
     S.staffLines(clef, 20, WIDTH - 10) +
-    `<rect x="${PLAY_X - 14}" y="${top}" width="28" height="${bottom - top}" rx="6" fill="#2b5fd9" opacity="0.12"/>` +
+    `<rect id="raHead" x="${PLAY_X - 14}" y="${top}" width="28" height="${bottom - top}" rx="6" fill="#2b5fd9" opacity="0.12"/>` +
     `<line x1="${PLAY_X}" x2="${PLAY_X}" y1="${top}" y2="${bottom}" stroke="#2b5fd9" stroke-width="2" opacity="0.6"/>` +
     `<g clip-path="url(#raClip)"><g id="raScroll"></g></g>`;
 
   $('bar').style.width = '0';
+  $('beats').classList.remove('hidden');
   run.raf = requestAnimationFrame(frame);
 }
 
 export function stopReadAhead() {
   if (run) cancelAnimationFrame(run.raf);
+  $('beats').classList.add('hidden');
   run = null;
 }
 
@@ -73,6 +76,28 @@ export const readAheadRunning = () => run !== null;
 
 const beatAt = (ms) => (ms - run.startMs) / run.spb;
 
+// One click through the tablet, the piano, or both. Falls back to the tablet with no piano attached.
+function metronome(atMs, accent) {
+  const mode = run.clickMode;
+  if (mode === 'off') return;
+  const piano = (mode === 'piano' || mode === 'both') && hasOutput();
+  if (piano) pianoClick(atMs, accent);
+  if (mode === 'tablet' || mode === 'both' || !piano) click(atMs, accent);
+}
+
+// Light the beat's dot (1-2-3-4) and flash the playhead right on the beat.
+function showBeat(pos) {
+  const dots = $('beats').children;
+  const started = pos >= -COUNT_IN;
+  const beat = ((Math.floor(pos) % 4) + 4) % 4;
+  const onBeat = started && pos - Math.floor(pos) < 0.18;
+  for (let i = 0; i < 4; i++) {
+    dots[i].classList.toggle('on', started && i === beat);
+    dots[i].classList.toggle('flash', onBeat && i === beat);
+  }
+  $('raHead').setAttribute('opacity', onBeat ? (beat === 0 ? 0.45 : 0.3) : 0.12);
+}
+
 function addNote(beat) {
   const note = run.next();
   const clef = run.level.clef;
@@ -81,6 +106,11 @@ function addNote(beat) {
   const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   g.style.color = '#111';
   let html = S.ledgerLines(clef, note.step, x) + S.quarterNote(x, y, S.stemUp(clef, note.step));
+  const finger = run.fingers && fingerFor(run.level, note.step);
+  if (finger) {
+    const fy = (clef === 'bass' ? S.yBass(26) : S.yTreble(38)) - 22;
+    html += `<text x="${x}" y="${fy}" class="finger" text-anchor="middle">${finger}</text>`;
+  }
   // Bar line before every 4th beat.
   if (beat > 0 && beat % 4 === 0) {
     const [y1, y2] = clef === 'bass' ? [S.yBass(26), S.yBass(18)] : [S.yTreble(38), S.yTreble(30)];
@@ -99,7 +129,7 @@ function frame() {
   const lastBeat = run.totalBeats - 1;
   while (run.lastClick + 1 <= pos + 0.3 && run.lastClick + 1 <= lastBeat) {
     const b = ++run.lastClick;
-    click(run.startMs + b * run.spb, ((b % 4) + 4) % 4 === 0);
+    metronome(run.startMs + b * run.spb, ((b % 4) + 4) % 4 === 0);
   }
 
   // Keep notes drawn ahead; drop ones well past the playhead.
@@ -113,6 +143,8 @@ function frame() {
   for (const n of run.notes) {
     if (!n.result && pos > n.beat + WINDOW) judge(n, 'miss');
   }
+
+  showBeat(pos);
 
   const fb = $('feedback');
   if (pos < 0) {

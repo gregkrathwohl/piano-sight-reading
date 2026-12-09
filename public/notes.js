@@ -13,6 +13,15 @@ export function makeNote(step, acc = 0) {
 export const noteLabel = (n) =>
   LETTERS[n.letter] + (n.acc === 1 ? '♯' : n.acc === -1 ? '♭' : '') + n.octave;
 
+// Finger number (1 = thumb) for a level played in a fixed five-finger position, else null.
+// level.hand = { base: 'C4', side: 'right' } puts the thumb (right) or pinky (left) on base.
+export function fingerFor(level, step) {
+  if (!level.hand) return null;
+  const d = step - stepOf(level.hand.base);
+  if (d < 0 || d > 4) return null;
+  return level.hand.side === 'right' ? d + 1 : 5 - d;
+}
+
 // A random note in the level's range, never the same note twice in a row.
 export function randomNote(level, previous) {
   const lo = stepOf(level.lo);
