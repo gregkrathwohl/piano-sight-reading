@@ -51,13 +51,11 @@ export function startReadAhead(level, { bpm, bars, onFinish, clickMode = 'tablet
     `<g clip-path="url(#raClip)"><g id="raScroll"></g></g>`;
 
   $('bar').style.width = '0';
-  $('beats').classList.remove('hidden');
   run.raf = requestAnimationFrame(frame);
 }
 
 export function stopReadAhead() {
   if (run) cancelAnimationFrame(run.raf);
-  $('beats').classList.add('hidden');
   run = null;
 }
 
@@ -85,16 +83,10 @@ function metronome(atMs, accent) {
   if (mode === 'tablet' || mode === 'both' || !piano) click(atMs, accent);
 }
 
-// Light the beat's dot (1-2-3-4) and flash the playhead right on the beat.
+// Flash the playhead right on each beat, a little stronger on beat 1.
 function showBeat(pos) {
-  const dots = $('beats').children;
-  const started = pos >= -COUNT_IN;
   const beat = ((Math.floor(pos) % 4) + 4) % 4;
-  const onBeat = started && pos - Math.floor(pos) < 0.18;
-  for (let i = 0; i < 4; i++) {
-    dots[i].classList.toggle('on', started && i === beat);
-    dots[i].classList.toggle('flash', onBeat && i === beat);
-  }
+  const onBeat = pos >= -COUNT_IN && pos - Math.floor(pos) < 0.18;
   $('raHead').setAttribute('opacity', onBeat ? (beat === 0 ? 0.45 : 0.3) : 0.12);
 }
 
@@ -107,10 +99,7 @@ function addNote(beat) {
   g.style.color = '#111';
   let html = S.ledgerLines(clef, note.step, x) + S.quarterNote(x, y, S.stemUp(clef, note.step));
   const finger = run.fingers && fingerFor(run.level, note.step);
-  if (finger) {
-    const fy = (clef === 'bass' ? S.yBass(26) : S.yTreble(38)) - 22;
-    html += `<text x="${x}" y="${fy}" class="finger" text-anchor="middle">${finger}</text>`;
-  }
+  if (finger) html += S.fingering(x, y, S.stemUp(clef, note.step), finger);
   // Bar line before every 4th beat.
   if (beat > 0 && beat % 4 === 0) {
     const [y1, y2] = clef === 'bass' ? [S.yBass(26), S.yBass(18)] : [S.yTreble(38), S.yTreble(30)];

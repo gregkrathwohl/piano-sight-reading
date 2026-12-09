@@ -70,6 +70,12 @@ export function quarterNote(x, y, up) {
   return `<ellipse cx="${x}" cy="${y}" rx="7.8" ry="5.6" transform="rotate(-20 ${x} ${y})" fill="currentColor"/>` + stem;
 }
 
+// Small finger number in the style of printed fingering.
+export function fingering(x, y, up, finger) {
+  const fy = up ? y - 48 : y - 12;
+  return `<text x="${x}" y="${fy}" class="finger" text-anchor="middle">${finger}</text>`;
+}
+
 export function accidental(x, y, acc, color) {
   const sign = acc === 1 ? '♯' : '♭';
   const dy = acc === 1 ? 7 : 3;

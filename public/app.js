@@ -89,7 +89,7 @@ function drawSingle(clef, note, color = '#111') {
     if (note.acc) html += S.accidental(NOTE_X - 30, y, note.acc, color);
     html += S.wholeNote(NOTE_X, y, color);
     const finger = progress.fingers && fingerFor(game.level, note.step);
-    if (finger) html += `<text x="${NOTE_X}" y="${(clef === 'bass' ? S.yBass(26) : S.yTreble(38)) - 22}" class="finger" text-anchor="middle">${finger}</text>`;
+    if (finger) html += S.fingering(NOTE_X, y, false, finger);
   }
   svg.innerHTML = html;
 }
