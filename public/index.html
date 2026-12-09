@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Sight Reading</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Level picker -->
+<section id="menu" class="screen">
+  <header class="top">
+    <h1>Sight Reading</h1>
+    <span id="midiChip" class="chip">Checking for piano…</span>
+  </header>
+  <p class="sub">Play the note on the staff. 20 notes per round. Get 2 stars to unlock the next level.</p>
+  <div id="levels" class="levels"></div>
+  <p class="foot"><a href="test.html">Piano connection test</a></p>
+</section>
+
+<!-- Playing a round -->
+<section id="game" class="screen hidden">
+  <header class="top">
+    <button id="quit" class="ghost">✕</button>
+    <div id="levelName" class="levelName"></div>
+    <div class="stats">
+      <span id="progress">1 / 20</span>
+      <span id="streak">🔥 0</span>
+    </div>
+  </header>
+  <div class="bar"><div id="bar"></div></div>
+  <div class="staffWrap"><svg id="staff" xmlns="http://www.w3.org/2000/svg"></svg></div>
+  <div id="feedback" class="feedback">&nbsp;</div>
+  <div id="keyboard" class="keyboard"></div>
+</section>
+
+<!-- Round results -->
+<section id="results" class="screen hidden">
+  <div class="resultsCard">
+    <div id="stars" class="stars"></div>
+    <h2 id="resultTitle"></h2>
+    <div class="resultStats">
+      <div><b id="accuracy"></b><span>right first try</span></div>
+      <div><b id="avgTime"></b><span>average per note</span></div>
+      <div><b id="bestStreak"></b><span>best streak</span></div>
+    </div>
+    <div id="missed" class="missed"></div>
+    <div class="buttons">
+      <button id="again">Play again</button>
+      <button id="next" class="primary">Next level →</button>
+      <button id="toMenu" class="ghost">Levels</button>
+    </div>
+  </div>
+</section>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

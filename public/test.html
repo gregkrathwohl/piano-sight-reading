@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Piano connection test</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; background: #f6f3ee; color: #222; }
+  h1 { font-size: 24px; margin: 0 0 16px; }
+  .card { background: #fff; border-radius: 12px; padding: 16px 20px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .ok { color: #1d7a3a; font-weight: 600; }
+  .bad { color: #b3261e; font-weight: 600; }
+  #big { font-size: 96px; font-weight: 700; text-align: center; min-height: 120px; }
+  #log { font-family: ui-monospace, monospace; font-size: 15px; max-height: 240px; overflow: auto; }
+  a { color: #1a5fb4; }
+</style>
+</head>
+<body>
+<h1>Piano connection test</h1>
+<div class="card">
+  <div id="support">Checking…</div>
+  <div id="devices"></div>
+</div>
+<div class="card">
+  <div>Play any key on the piano:</div>
+  <div id="big">–</div>
+  <div id="log"></div>
+</div>
+<div class="card" style="font-size:13px;color:#666">Browser: <span id="ua"></span></div>
+<p><a href="./">← Back to the game</a></p>
+
+<script type="module">
+  import { initMIDI, midiName } from './midi.js';
+  const $ = (id) => document.getElementById(id);
+  $('ua').textContent = navigator.userAgent;
+
+  initMIDI(
+    (note, vel) => {
+      $('big').textContent = midiName(note);
+      const line = document.createElement('div');
+      line.textContent = `${new Date().toLocaleTimeString()}  ${midiName(note)}  (note ${note}, velocity ${vel})`;
+      $('log').prepend(line);
+    },
+    ({ supported, inputs, error }) => {
+      if (!supported) {
+        $('support').innerHTML = `<span class="bad">✗ ${error}</span> Try Chrome.`;
+        return;
+      }
+      if (error) {
+        $('support').innerHTML = `<span class="bad">✗ ${error}</span>`;
+        return;
+      }
+      $('support').innerHTML = '<span class="ok">✓ This browser supports MIDI.</span>';
+      $('devices').innerHTML = inputs.length
+        ? `<span class="ok">✓ Connected:</span> ${inputs.join(', ')}`
+        : '<span class="bad">No piano found yet.</span> Plug in the USB cable, and make sure the piano is on.';
+    }
+  );
+</script>
+</body>
+</html>
