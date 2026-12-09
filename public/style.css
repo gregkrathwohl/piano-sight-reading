@@ -82,3 +82,6 @@ button.ghost { background: transparent; }
 .resultStats span { font-size: 13px; color: #777; }
 .missed { font-size: 15px; color: #8a4b00; min-height: 20px; margin-bottom: 16px; }
 .buttons { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+
+/* Round length picker */
+.lengths { display: flex; gap: 8px; margin: 0 20px 16px; }

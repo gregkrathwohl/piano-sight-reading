@@ -24,11 +24,16 @@ const LEVELS = [
   { title: 'Ledger lines', desc: 'C2 to C6', clef: 'grand', lo: 'C2', hi: 'C6' },
   { title: 'Sharps and flats', desc: 'Both clefs with accidentals', clef: 'grand', lo: 'F2', hi: 'G5', acc: true },
 ];
-const ROUND_LENGTH = 20;
+// Round lengths the player can pick on the menu. Infinity = endless (stop with ✕).
+const LENGTHS = [20, 50, Infinity];
+// A wrong key this soon after the right one counts as hitting two keys at once.
+const CHORD_WINDOW_MS = 150;
 
 // ---------- Saved progress ----------
 const STORE_KEY = 'sightReading.progress';
 const progress = JSON.parse(localStorage.getItem(STORE_KEY) || '{"stars":{}}');
+progress.length ??= 20;
+const roundLength = () => (progress.length === 'endless' ? Infinity : progress.length);
 const saveProgress = () => localStorage.setItem(STORE_KEY, JSON.stringify(progress));
 const starsFor = (i) => progress.stars[i] || 0;
 const unlocked = (i) => i === 0 || starsFor(i - 1) >= 2;
@@ -190,8 +195,10 @@ function startLevel(index) {
   game = {
     index, level,
     count: 0, firstTry: 0, streak: 0, bestStreak: 0,
+    length: roundLength(),
     times: [], missed: [],
     note: null, missedThis: false, shownAt: 0, locked: false,
+    correctAt: 0, prevBest: 0,
   };
   $('levelName').textContent = `${index + 1}. ${level.title}`;
   buildKeyboard(level);
@@ -205,18 +212,38 @@ function nextNote() {
   game.locked = false;
   game.shownAt = performance.now();
   drawStaff(game.level.clef, game.note);
-  $('progress').textContent = `${game.count + 1} / ${ROUND_LENGTH}`;
+  const endless = game.length === Infinity;
+  $('progress').textContent = endless ? `${game.count + 1}` : `${game.count + 1} / ${game.length}`;
   $('streak').textContent = `🔥 ${game.streak}`;
-  $('bar').style.width = `${(game.count / ROUND_LENGTH) * 100}%`;
+  $('bar').style.width = endless ? '0' : `${(game.count / game.length) * 100}%`;
 }
 
 function onNotePlayed(midi) {
-  if (!game || game.locked || $('game').classList.contains('hidden')) return;
+  if (!game || $('game').classList.contains('hidden')) return;
   const fb = $('feedback');
+
+  if (game.locked) {
+    // Another key right after the correct one: two keys at once, so the note counts as missed.
+    const chord = midi !== game.note.midi && performance.now() - game.correctAt < CHORD_WINDOW_MS;
+    if (chord && !game.missedThis) {
+      game.missedThis = true;
+      game.firstTry--;
+      game.streak = 0;
+      game.bestStreak = game.prevBest;
+      game.missed.push(noteLabel(game.note));
+      flashKey(midi, 'wrong');
+      fb.className = 'feedback bad';
+      fb.textContent = `Two keys: ${noteLabel(game.note)} and ${midiName(midi)}`;
+      $('streak').textContent = '🔥 0';
+    }
+    return;
+  }
 
   if (midi === game.note.midi) {
     flashKey(midi, 'right');
     game.locked = true;
+    game.correctAt = performance.now();
+    game.prevBest = game.bestStreak;
     game.times.push((performance.now() - game.shownAt) / 1000);
     if (!game.missedThis) {
       game.firstTry++;
@@ -230,7 +257,7 @@ function onNotePlayed(midi) {
     setTimeout(() => {
       fb.innerHTML = '&nbsp;';
       fb.className = 'feedback';
-      game.count >= ROUND_LENGTH ? finishRound() : nextNote();
+      game.count >= game.length ? finishRound() : nextNote();
     }, 350);
   } else {
     flashKey(midi, 'wrong');
@@ -248,12 +275,16 @@ function onNotePlayed(midi) {
 }
 
 function finishRound() {
-  const acc = game.firstTry / ROUND_LENGTH;
+  const acc = game.firstTry / game.count;
   const avg = game.times.reduce((a, b) => a + b, 0) / game.times.length;
+  const perfect = game.firstTry === game.count;
+  // Stars need at least 20 notes, so quitting an endless run early can't earn them.
   let stars = 0;
-  if (acc >= 0.75) stars = 1;
-  if (acc >= 0.9 && avg <= 3.5) stars = 2;
-  if (acc >= 0.95 && avg <= 2) stars = 3;
+  if (game.count >= 20) {
+    if (acc >= 0.75) stars = 1;
+    if (acc >= 0.9 && avg <= 3.5) stars = 2;
+    if (perfect && avg <= 2) stars = 3;
+  }
 
   const before = starsFor(game.index);
   if (stars > before) {
@@ -263,8 +294,10 @@ function finishRound() {
 
   $('stars').textContent = starText(stars);
   $('resultTitle').textContent =
-    stars === 3 ? 'Perfect!' : stars === 2 ? 'Level passed!' : stars === 1 ? 'Getting there' : 'Keep practicing';
-  $('accuracy').textContent = `${Math.round(acc * 100)}%`;
+    game.count < 20 ? `${game.count} notes` :
+    perfect ? (stars === 3 ? 'Perfect!' : 'No mistakes! Now go faster') :
+    stars === 2 ? 'Level passed!' : stars === 1 ? 'Getting there' : 'Keep practicing';
+  $('accuracy').textContent = `${game.firstTry} / ${game.count}`;
   $('avgTime').textContent = `${avg.toFixed(1)}s`;
   $('bestStreak').textContent = game.bestStreak;
   const misses = [...new Set(game.missed)];
@@ -279,6 +312,17 @@ function finishRound() {
 function renderMenu() {
   const box = $('levels');
   box.innerHTML = '';
+  const lengths = $('lengths');
+  lengths.innerHTML = '';
+  for (const len of LENGTHS) {
+    const value = len === Infinity ? 'endless' : len;
+    const b = document.createElement('button');
+    b.textContent = len === Infinity ? 'Endless' : `${len} notes`;
+    b.className = progress.length === value ? 'primary' : '';
+    b.addEventListener('click', () => { progress.length = value; saveProgress(); renderMenu(); });
+    lengths.appendChild(b);
+  }
+
   LEVELS.forEach((level, i) => {
     const btn = document.createElement('button');
     const open = unlocked(i);
@@ -294,7 +338,8 @@ function renderMenu() {
   show('menu');
 }
 
-$('quit').addEventListener('click', renderMenu);
+// Quitting mid-round still shows how you did.
+$('quit').addEventListener('click', () => (game && game.count > 0 ? finishRound() : renderMenu()));
 $('toMenu').addEventListener('click', renderMenu);
 $('again').addEventListener('click', () => startLevel(game.index));
 $('next').addEventListener('click', () => startLevel(game.index + 1));
