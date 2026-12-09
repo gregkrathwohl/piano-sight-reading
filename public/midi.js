@@ -57,8 +57,39 @@ export const CLICK_SOUNDS = {
   drumBlock: { label: 'Drum: wood block', channel: 9, note: 77, accentNote: 76, velocity: 90 },
   drumMetronome: { label: 'Drum: metronome click', channel: 9, note: 33, accentNote: 34, velocity: 90 },
 };
+CLICK_SOUNDS.xgKitStick = { label: 'Drum kit (bank 127): side stick', channel: 9, bank: 127, program: 0, note: 37, accentNote: 37, velocity: 85 };
+CLICK_SOUNDS.xgKitClaves = { label: 'Drum kit (bank 127): claves', channel: 9, bank: 127, program: 0, note: 75, accentNote: 75, velocity: 85 };
+CLICK_SOUNDS.xgKitHat = { label: 'Drum kit (bank 127): hi-hat', channel: 9, bank: 127, program: 0, note: 42, accentNote: 42, velocity: 85 };
+
 export const CLICK_KEY = 'sightReading.pianoClick';
-export const chosenClick = () => CLICK_SOUNDS[localStorage.getItem(CLICK_KEY)] || CLICK_SOUNDS.pianoHigh;
+const CUSTOM_KEY = 'sightReading.pianoClickVoice';
+
+// A voice picked in the voice explorer: { program, note }, played on channel 2.
+export function customClick() {
+  const v = JSON.parse(localStorage.getItem(CUSTOM_KEY) || 'null');
+  return v && { label: `Voice ${v.program}`, channel: 1, bank: 0, program: v.program, note: v.note, accentNote: v.note + 7, velocity: 70 };
+}
+export function setCustomClick(program, note) {
+  localStorage.setItem(CUSTOM_KEY, JSON.stringify({ program, note }));
+  localStorage.setItem(CLICK_KEY, 'custom');
+}
+export const chosenClick = () =>
+  (localStorage.getItem(CLICK_KEY) === 'custom' && customClick()) || CLICK_SOUNDS[localStorage.getItem(CLICK_KEY)] || CLICK_SOUNDS.pianoHigh;
+
+// Pick a voice on a channel: bank select, then program change.
+export function setVoice(channel, program, bank = 0) {
+  if (!access) return;
+  for (const out of access.outputs.values()) {
+    out.send([0xb0 | channel, 0, bank]);
+    out.send([0xb0 | channel, 32, 0]);
+    out.send([0xc0 | channel, program]);
+  }
+}
+
+// Set up the click's voice before a round, if it needs one.
+export function prepareClick(sound = chosenClick()) {
+  if (sound.program !== undefined) setVoice(sound.channel, sound.program, sound.bank || 0);
+}
 
 // One metronome click through the piano.
 export function pianoClick(atMs, accent, sound = chosenClick()) {

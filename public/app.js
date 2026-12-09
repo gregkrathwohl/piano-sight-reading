@@ -17,6 +17,7 @@ const TIPS = {
   both: 'Right hand plays the treble staff, left hand plays the bass staff. Middle C belongs to the right hand here.',
   ledger: 'Count ledger lines from the staff: the first line below the treble staff is middle C; the first above is A5.',
   acc: 'A sharp (♯) is the key just to the right, usually black. A flat (♭) is the key just to the left.',
+  move: 'More notes than fingers. The small numbers show one good fingering: watch for the thumb tucking under or a finger crossing over, which is how your hand moves without looking.',
 };
 
 const MODES = {
@@ -42,11 +43,11 @@ const MODES = {
     levels: [
       { title: 'First steps', desc: 'Right hand C to G, stepping', clef: 'treble', lo: 'C4', hi: 'G4', motion: 'steps', hand: RH_C, tip: TIPS.rhC },
       { title: 'Steps and skips', desc: 'Right hand C to G', clef: 'treble', lo: 'C4', hi: 'G4', motion: 'skips', hand: RH_C, tip: TIPS.rhC },
-      { title: 'Treble octave', desc: 'Middle C up to C5', clef: 'treble', lo: 'C4', hi: 'C5', motion: 'skips', tip: TIPS.octave },
+      { title: 'Treble octave', desc: 'Middle C up to C5', clef: 'treble', lo: 'C4', hi: 'C5', motion: 'skips', tip: TIPS.move },
       { title: 'Left hand steps', desc: 'Bass C to G, stepping', clef: 'bass', lo: 'C3', hi: 'G3', motion: 'steps', hand: LH_C, tip: TIPS.lhC },
       { title: 'Left hand skips', desc: 'Bass C to G', clef: 'bass', lo: 'C3', hi: 'G3', motion: 'skips', hand: LH_C, tip: TIPS.lhC },
-      { title: 'Treble with leaps', desc: 'Middle C up to G5', clef: 'treble', lo: 'C4', hi: 'G5', motion: 'leaps', tip: TIPS.staff },
-      { title: 'Bass with leaps', desc: 'F2 up to middle C', clef: 'bass', lo: 'F2', hi: 'C4', motion: 'leaps', tip: TIPS.lhWide },
+      { title: 'Treble with leaps', desc: 'Middle C up to G5', clef: 'treble', lo: 'C4', hi: 'G5', motion: 'leaps', tip: TIPS.move },
+      { title: 'Bass with leaps', desc: 'F2 up to middle C', clef: 'bass', lo: 'F2', hi: 'C4', motion: 'leaps', tip: TIPS.move },
     ],
     lengths: [8, 16, Infinity],
     lengthLabel: (n) => `${n} bars`,
@@ -62,6 +63,9 @@ progress.stars ??= {}; // note-by-note stars, by level index
 progress.length ??= 20;
 progress.read ??= { stars: {}, length: 8, bpm: 60 };
 progress.read.click ??= 'tablet';
+progress.read.layout ??= 'page';
+progress.read.style ??= 'tunes';
+progress.read.dots ??= true;
 progress.fingers ??= true;
 const saveProgress = () => localStorage.setItem(STORE_KEY, JSON.stringify(progress));
 
@@ -210,6 +214,9 @@ function startRead() {
     onFinish: finishRead,
     clickMode: progress.read.click,
     fingers: progress.fingers,
+    layout: progress.read.layout,
+    style: progress.read.style,
+    dots: progress.read.dots,
   });
 }
 
@@ -304,6 +311,12 @@ function renderMenu() {
   $('clicks').classList.toggle('hidden', mode !== 'read');
   const CLICKS = { tablet: 'Click: tablet', piano: 'Click: piano', both: 'Click: both', off: 'No click' };
   if (mode === 'read') picker('clicks', Object.keys(CLICKS), progress.read.click, (k) => CLICKS[k], (k) => { progress.read.click = k; });
+  for (const id of ['layouts', 'styles', 'dots']) $(id).classList.toggle('hidden', mode !== 'read');
+  if (mode === 'read') {
+    picker('layouts', ['page', 'scroll'], progress.read.layout, (k) => (k === 'page' ? 'Page' : 'Scrolling'), (k) => { progress.read.layout = k; });
+    picker('styles', ['tunes', 'wander'], progress.read.style, (k) => (k === 'tunes' ? 'Tunes' : 'Wandering'), (k) => { progress.read.style = k; });
+    picker('dots', [true, false], progress.read.dots, (on) => (on ? 'Beat dots' : 'No beat dots'), (on) => { progress.read.dots = on; });
+  }
   picker('fingers', [true, false], progress.fingers, (on) => (on ? 'Finger numbers' : 'No finger numbers'), (on) => { progress.fingers = on; });
 
   const box = $('levels');

@@ -36,11 +36,26 @@
   <div id="outStatus" style="margin:8px 0"></div>
   <div id="sounds"></div>
 </div>
+<div class="card">
+  <div><b>Voice explorer</b>: the piano may have other sounds it can play from the tablet.
+  Step through voice numbers; each plays a short phrase on channel 2, so your own playing keeps its sound.
+  The numbers follow the General MIDI list (e.g. 11 vibraphone, 13 marimba, 115 wood block), but the P-125 decides what it actually plays.</div>
+  <div class="row">
+    <button id="vDown">−</button>
+    <span id="vNum" style="flex:0;min-width:70px;text-align:center;font-weight:700"></span>
+    <button id="vUp">+</button>
+    <button id="vPlay">▶ Play</button>
+    <button id="vHigh">▶ High click</button>
+    <span></span>
+    <button id="vUse">Use high click as metronome</button>
+  </div>
+  <div id="vChosen" style="font-size:14px;color:#666"></div>
+</div>
 <div class="card" style="font-size:13px;color:#666">Browser: <span id="ua"></span></div>
 <p><a href="./">← Back to the game</a></p>
 
 <script type="module">
-  import { initMIDI, midiName, CLICK_SOUNDS, CLICK_KEY, pianoClick, sendNote } from './midi.js?v=dev';
+  import { initMIDI, midiName, CLICK_SOUNDS, CLICK_KEY, pianoClick, sendNote, prepareClick, setVoice, setCustomClick, customClick } from './midi.js?v=dev';
   const $ = (id) => document.getElementById(id);
   $('ua').textContent = navigator.userAgent;
 
@@ -83,6 +98,7 @@
       play.textContent = '▶ Play';
       play.onclick = () => {
         const now = performance.now() + 50;
+        prepareClick(sound);
         for (let i = 0; i < 4; i++) pianoClick(now + i * 600, i === 0, sound);
       };
       const use = document.createElement('button');
@@ -105,6 +121,29 @@
     box.appendChild(row);
   }
   renderSounds();
+
+  // Voice explorer
+  let program = customClick()?.program ?? 0;
+  const showVoice = () => {
+    $('vNum').textContent = `Voice ${program}`;
+    const c = customClick();
+    $('vChosen').textContent = localStorage.getItem(CLICK_KEY) === 'custom' && c ? `Metronome uses voice ${c.program}.` : '';
+  };
+  const step = (d) => { program = (program + d + 128) % 128; setVoice(1, program); showVoice(); };
+  $('vDown').onclick = () => step(-1);
+  $('vUp').onclick = () => step(1);
+  $('vPlay').onclick = () => {
+    setVoice(1, program);
+    const now = performance.now() + 80;
+    [60, 64, 67, 72].forEach((n, i) => sendNote(n, { channel: 1, atMs: now + i * 250, durMs: 230, velocity: 80 }));
+  };
+  $('vHigh').onclick = () => {
+    setVoice(1, program);
+    const now = performance.now() + 80;
+    for (let i = 0; i < 4; i++) sendNote(i === 0 ? 91 : 84, { channel: 1, atMs: now + i * 600, durMs: 60, velocity: i === 0 ? 95 : 70 });
+  };
+  $('vUse').onclick = () => { setCustomClick(program, 84); renderSounds(); showVoice(); };
+  showVoice();
 </script>
 </body>
 </html>
