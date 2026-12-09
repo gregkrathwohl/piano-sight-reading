@@ -3,54 +3,57 @@
 //   page:   two lines of music stand still and a cursor moves along them, like sheet music.
 //           While you play one line, the other one is replaced with what comes next.
 //   scroll: the music slides past a fixed line.
-// Graded on pitch and timing.
+// Notes can be any length (whole to eighth) and lines can have rests and key signatures.
+// Graded on pitch and on when each note starts.
 import { $, audioCtx, click, flashKey } from './ui.js?v=dev';
 import * as S from './staff.js?v=dev';
-import { composer, noteLabel, fingerFor } from './notes.js?v=dev';
+import { noteLabel } from './notes.js?v=dev';
+import { lineComposer } from './compose.js?v=dev';
 import { fingerLine } from './fingering.js?v=dev';
+import { KEYS } from './curriculum.js?v=dev';
 import { midiName, pianoClick, hasOutput, prepareClick } from './midi.js?v=dev';
 
-const LINE = 16; // notes per line: 4 bars of 4 beats
+const LINE = 16; // beats per line: 4 bars of 4/4
+const BAR_PAD = 0.3; // space inside each bar line, in beats
 
 // Scroll layout
 const SCROLL_W = 640;
 const PLAY_X = 150; // where the playhead sits
-const CLIP_X = 78; // notes disappear left of here, past the clef
+const CLIP_X = 78; // music disappears left of here, past the clef
 const PX_PER_BEAT = 64;
-const LOOK_AHEAD = 10; // beats of notes kept drawn ahead of the playhead
+const LOOK_AHEAD = 10; // beats of music kept drawn ahead of the playhead
 
 // Page layout
-const PAGE_W = 800;
-const PAGE_LEFT = 92; // first note area starts after the clef
-const PAGE_PX = (PAGE_W - PAGE_LEFT - 16) / LINE;
+const PAGE_W = 840;
 
 const COUNT_IN = 4; // clicks before the first note
-const WINDOW = 0.5; // a key press belongs to a note within half a beat of it
-const ON_TIME = 0.2; // within a fifth of a beat counts as on the beat
-
 const COLORS = { hit: '#1d7a3a', loose: '#c77700', wrong: '#b3261e', miss: '#b3261e' };
 
 let run = null;
 
-// bars: number of 4-beat bars, or Infinity. onFinish(stats) runs when the round ends.
-// clickMode: 'tablet', 'piano', 'both' or 'off'. fingers: show finger numbers.
-// layout: 'page' or 'scroll'. style: 'tunes' or 'wander'. dots: show the beat dots.
+// level: from curriculum.levelFor. onFinish(stats) runs when the round ends.
+// bars: number of 4-beat bars, or Infinity. clickMode: 'tablet', 'piano', 'both' or 'off'.
+// fingers: show finger numbers. layout: 'page' or 'scroll'. dots: show the beat dots.
 export function startReadAhead(level, opts) {
-  const { bpm, bars, onFinish, clickMode = 'tablet', fingers = true, layout = 'page', style = 'tunes', dots = true } = opts;
+  const { bars, onFinish, clickMode = 'tablet', fingers = true, layout = 'page', dots = true } = opts;
   stopReadAhead();
   audioCtx(); // unlock sound inside the tap that started the round
-  const spb = 60000 / bpm;
+  const spb = 60000 / level.bpm;
   const clef = level.clef;
   const [vy, vh] = S.VIEW_Y[clef];
+  const keyCount = KEYS[level.key].count;
+  const sigX = 20 + 46; // key signature starts after the clef
+  const pageLeft = sigX + Math.abs(keyCount) * 10 + 14;
   run = {
-    level, bars, spb, onFinish, clickMode, fingers, layout, dots, vh,
+    level, bars, spb, onFinish, clickMode, fingers, layout, dots, vh, keyCount, sigX, pageLeft,
+    pageBarW: (PAGE_W - pageLeft - 14) / 4,
     totalBeats: bars * 4,
-    nextLine: composer(level, style),
+    nextLine: lineComposer(level),
     side: clef === 'bass' ? 'left' : 'right',
     lineCount: 0, // lines composed so far
     shownLine: 1, // page layout: highest line drawn
     lastFinger: null,
-    notes: [], // { beat, note, finger, el, result }
+    notes: [], // notes to grade: { beat, dur, note, finger, el, result, window, onTime }
     startMs: performance.now() + 800 + COUNT_IN * spb,
     lastClick: -COUNT_IN - 1,
     hits: 0, onTime: 0, judged: 0, extra: 0,
@@ -66,6 +69,7 @@ export function startReadAhead(level, opts) {
     `<rect id="raHead" x="-14" y="${top}" width="28" height="${bottom - top}" rx="6" fill="#2b5fd9" opacity="0.12"/>` +
     `<line x1="0" x2="0" y1="${top}" y2="${bottom}" stroke="#2b5fd9" stroke-width="2" opacity="0.6"/>` +
     `</g>`;
+  const sig = S.keySignature(clef, keyCount, sigX).html;
 
   const svg = $('staff');
   svg.classList.add('wide');
@@ -74,7 +78,7 @@ export function startReadAhead(level, opts) {
     svg.innerHTML =
       [0, 1].map((k) =>
         `<g transform="translate(0 ${k * vh})">` +
-        S.staffLines(clef, 20, PAGE_W - 10) +
+        S.staffLines(clef, 20, PAGE_W - 10) + sig +
         `<line x1="${PAGE_W - 10}" x2="${PAGE_W - 10}" y1="${staffTop}" y2="${staffBottom}" stroke="#333" stroke-width="1.4"/>` +
         `<g id="sys${k}"></g></g>`
       ).join('') + cursor;
@@ -83,8 +87,8 @@ export function startReadAhead(level, opts) {
   } else {
     svg.setAttribute('viewBox', `0 ${vy} ${SCROLL_W} ${vh}`);
     svg.innerHTML =
-      `<defs><clipPath id="raClip"><rect x="${CLIP_X}" y="${vy}" width="${SCROLL_W - CLIP_X}" height="${vh}"/></clipPath></defs>` +
-      S.staffLines(clef, 20, SCROLL_W - 10) +
+      `<defs><clipPath id="raClip"><rect x="${CLIP_X + Math.abs(keyCount) * 10}" y="${vy}" width="${SCROLL_W}" height="${vh}"/></clipPath></defs>` +
+      S.staffLines(clef, 20, SCROLL_W - 10) + sig +
       `<g clip-path="url(#raClip)"><g id="raScroll"></g></g>` + cursor;
     $('raCursor').setAttribute('transform', `translate(${PLAY_X} 0)`);
   }
@@ -118,66 +122,159 @@ const beatAt = (ms) => (ms - run.startMs) / run.spb;
 
 // y of the top and bottom staff lines.
 const staffSpan = (clef) => (clef === 'bass' ? [S.yBass(26), S.yBass(18)] : [S.yTreble(38), S.yTreble(30)]);
+const middleStep = () => (run.level.clef === 'bass' ? 22 : 34);
 
-// Compose line L (up to 16 notes) with fingering. Returns its notes, or null past the end.
+// x of beat t, where bars are barW wide starting at left. Notes sit inside the bar lines.
+function beatX(t, left, barW) {
+  const bar = Math.floor(t / 4);
+  return left + bar * barW + BAR_PAD * (barW / 4) + (t - bar * 4) * (barW * (1 - BAR_PAD / 2)) / 4;
+}
+const scrollX = (t) => beatX(t, 0, PX_PER_BEAT * 4);
+
+// Compose line L, add fingering and timing windows. Returns its events (notes and rests).
 function composeLine(L) {
   const start = L * LINE;
-  const n = Math.min(LINE, run.totalBeats - start);
-  if (n <= 0) return null;
-  const notes = run.nextLine(n);
-  const fingers = run.level.hand
-    ? notes.map((nt) => fingerFor(run.level, nt.step))
-    : fingerLine(notes.map((nt) => nt.step), run.side, run.lastFinger);
-  run.lastFinger = { step: notes[n - 1].step, finger: fingers[n - 1] };
+  if (start >= run.totalBeats) return null;
+  const events = run.nextLine().map((e) => ({ ...e, beat: start + e.t, el: null, result: null }));
+  const notes = events.filter((e) => e.note);
+
+  const fh = run.level.fixedHand;
+  const fingers = fh
+    ? notes.map((e) => (fh.side === 'right' ? e.note.step - fh.lo + 1 : 5 - (e.note.step - fh.lo)))
+    : fingerLine(notes.map((e) => e.note.step), run.side, run.lastFinger);
+  notes.forEach((e, i) => {
+    e.finger = fingers[i];
+    // A press belongs to a note if it's within half the gap to its neighbors (at most half a beat).
+    const gap = Math.min(i > 0 ? e.beat - notes[i - 1].beat : 1, i < notes.length - 1 ? notes[i + 1].beat - e.beat : 1);
+    e.window = Math.min(0.5, gap / 2);
+    e.onTime = e.window >= 0.5 ? 0.2 : 0.12;
+  });
+  if (notes.length) run.lastFinger = { step: notes[notes.length - 1].note.step, finger: fingers[fingers.length - 1] };
+  run.notes.push(...notes);
   run.lineCount = L + 1;
-  const recs = notes.map((note, i) => ({ beat: start + i, note, finger: fingers[i], el: null, result: null }));
-  run.notes.push(...recs);
-  return recs;
+  return events;
 }
 
-function noteEl(rec, x) {
+// Draw a line's events. xOf(event) gives each event's x.
+function drawEvents(events, xOf) {
   const clef = run.level.clef;
-  const y = S.noteY(clef, rec.note.step);
-  const up = S.stemUp(clef, rec.note.step);
-  const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-  g.style.color = '#111';
-  let html = S.ledgerLines(clef, rec.note.step, x) + S.quarterNote(x, y, up);
-  if (run.fingers && rec.finger) html += S.fingering(x, y, up, rec.finger);
-  g.innerHTML = html;
-  rec.el = g;
-  return g;
+  const els = [];
+  // Beamed eighth pairs share a stem direction and tip.
+  const pairs = new Map();
+  for (const e of events) if (e.beam) (pairs.get(e.beam) || pairs.set(e.beam, []).get(e.beam)).push(e);
+  const beamOf = new Map();
+  for (const pair of pairs.values()) {
+    if (pair.length !== 2 || !pair[0].note || !pair[1].note) continue;
+    const ys = pair.map((e) => S.noteY(clef, e.note.step));
+    const up = (pair[0].note.step + pair[1].note.step) / 2 < middleStep();
+    const tip = up ? Math.min(...ys) - 36 : Math.max(...ys) + 36;
+    beamOf.set(pair[0], { up, tip, partner: pair[1], first: true });
+    beamOf.set(pair[1], { up, tip, first: false });
+  }
+
+  for (const e of events) {
+    const x = xOf(e);
+    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    g.style.color = '#111';
+    if (!e.note) {
+      g.innerHTML = S.rest(x, clef, e.dur);
+    } else {
+      const step = e.note.step;
+      const y = S.noteY(clef, step);
+      const b = beamOf.get(e);
+      const up = b ? b.up : S.stemUp(clef, step);
+      const onLine = (step - (clef === 'bass' ? 18 : 30)) % 2 === 0;
+      const shape = S.noteShape(x, y, up, e.dur, { stemTo: b?.tip ?? null, flag: !b, onLine });
+      let html = S.ledgerLines(clef, step, x) + shape.html;
+      if (b?.first) {
+        const x2 = xOf(b.partner);
+        const sx = (xx) => (up ? xx + 6.8 : xx - 6.8);
+        html += S.beam(sx(x) - 0.8, sx(x2) + 0.8, b.tip, up);
+      }
+      if (run.fingers && e.finger) html += S.fingering(x, y, up, e.finger, shape.tip);
+      g.innerHTML = html;
+      e.el = g;
+    }
+    els.push(g);
+  }
+  return els;
 }
 
-function barLine(x) {
+const barLine = (x) => {
   const [y1, y2] = staffSpan(run.level.clef);
   return `<line x1="${x}" x2="${x}" y1="${y1}" y2="${y2}" stroke="#333" stroke-width="1.4"/>`;
-}
+};
+
+// Room each note gets on the page, like printed music: longer notes get more,
+// but not in proportion, so eighth notes aren't squeezed.
+const noteRoom = (dur) => 0.55 + 0.45 * dur;
 
 // Page layout: draw line L on its system (lines alternate between the two).
+// Records the line's (beat, x) anchors so the cursor can follow the notes.
 function drawPageLine(L) {
   const sys = $('sys' + (L % 2));
   sys.innerHTML = '';
-  const recs = composeLine(L);
-  if (!recs) return;
+  const events = composeLine(L);
+  run.anchors = run.anchors || {};
+  if (!events) return;
+  const barW = run.pageBarW;
+  const pad = 18;
+  for (let b = 0; b < 4; b++) {
+    const inBar = events.filter((e) => Math.floor((e.beat - L * LINE) / 4) === b);
+    const total = inBar.reduce((a, e) => a + noteRoom(e.dur), 0);
+    let used = 0;
+    for (const e of inBar) {
+      e.x = run.pageLeft + b * barW + pad + (used / total) * (barW - pad);
+      used += noteRoom(e.dur);
+    }
+  }
+  run.anchors[L] = [...events.map((e) => [e.beat - L * LINE, e.x]), [LINE, PAGE_W - 16]];
   let bars = '';
-  for (let k = 4; k < recs.length; k += 4) bars += barLine(PAGE_LEFT + k * PAGE_PX);
+  for (let k = 1; k < 4; k++) bars += barLine(run.pageLeft + k * barW);
   sys.innerHTML = bars;
-  for (const rec of recs) sys.appendChild(noteEl(rec, PAGE_LEFT + (rec.beat - L * LINE + 0.5) * PAGE_PX));
+  for (const g of drawEvents(events, (e) => e.x)) sys.appendChild(g);
+}
+
+// Page cursor: slides between the notes of line L in time with the beat.
+function pageCursorX(L, t) {
+  const a = run.anchors[L];
+  if (!a) return run.pageLeft;
+  if (t <= a[0][0]) return a[0][1] + (t - a[0][0]) * (a[1][1] - a[0][1]) / Math.max(0.5, a[1][0] - a[0][0]);
+  for (let i = 0; i < a.length - 1; i++) {
+    const [t0, x0] = a[i];
+    const [t1, x1] = a[i + 1];
+    if (t < t1) return x0 + ((t - t0) / (t1 - t0)) * (x1 - x0);
+  }
+  return a[a.length - 1][1];
 }
 
 // Scroll layout: compose and draw lines until there's enough music ahead.
 function fillScroll(pos) {
   const scroll = $('raScroll');
-  while (run.lineCount * LINE < Math.min(run.totalBeats, pos + LOOK_AHEAD + 1)) {
-    const recs = composeLine(run.lineCount);
-    if (!recs) break;
-    for (const rec of recs) {
-      const x = rec.beat * PX_PER_BEAT;
-      const g = noteEl(rec, x);
-      if (rec.beat > 0 && rec.beat % 4 === 0) g.insertAdjacentHTML('beforeend', barLine(x - PX_PER_BEAT / 2));
+  while (run.lineCount * LINE < Math.min(run.totalBeats, pos + LOOK_AHEAD + 4)) {
+    const L = run.lineCount;
+    const events = composeLine(L);
+    if (!events) break;
+    let bars = '';
+    for (let k = 0; k < 4; k++) if (L + k > 0) bars += barLine((L * 4 + k) * PX_PER_BEAT * 4);
+    scroll.insertAdjacentHTML('beforeend', `<g data-line="${L}">${bars}</g>`);
+    for (const g of drawEvents(events, (e) => scrollX(e.beat))) {
+      g.dataset.line = L;
       scroll.appendChild(g);
     }
   }
+  // Drop lines that are well behind.
+  const old = Math.floor((pos - 8) / LINE);
+  for (const g of scroll.querySelectorAll('[data-line]')) if (+g.dataset.line < old) g.remove();
+}
+
+// Cursor x moves smoothly from beat to beat, skipping the space around bar lines.
+function cursorX(pos, xOf, beatW, endX) {
+  if (pos < 0) return xOf(0) + pos * beatW;
+  const b = Math.floor(pos);
+  const x0 = xOf(b);
+  const x1 = endX !== null && b + 1 >= LINE ? endX : xOf(b + 1);
+  return x0 + (pos - b) * (x1 - x0);
 }
 
 // One click through the tablet, the piano, or both. Falls back to the tablet with no piano attached.
@@ -221,21 +318,18 @@ function frame() {
       run.shownLine = L + 1;
       drawPageLine(L + 1);
     }
-    const x = Math.max(PAGE_LEFT - 6, PAGE_LEFT + (pos - L * LINE + 0.5) * PAGE_PX);
-    $('raCursor').setAttribute('transform', `translate(${Math.min(x, PAGE_W - 12)} ${(L % 2) * run.vh})`);
+    const x = pageCursorX(L, pos - L * LINE);
+    $('raCursor').setAttribute('transform', `translate(${Math.max(run.pageLeft - 8, x)} ${(L % 2) * run.vh})`);
   } else {
     fillScroll(pos);
-    $('raScroll').setAttribute('transform', `translate(${PLAY_X - pos * PX_PER_BEAT} 0)`);
+    $('raScroll').setAttribute('transform', `translate(${PLAY_X - cursorX(pos, scrollX, PX_PER_BEAT, null)} 0)`);
   }
 
   // Notes that went by without being played; forget old ones.
   for (const n of run.notes) {
-    if (!n.result && pos > n.beat + WINDOW) judge(n, 'miss');
+    if (!n.result && pos > n.beat + n.window) judge(n, 'miss');
   }
-  while (run.notes.length && run.notes[0].beat < pos - 4) {
-    const old = run.notes.shift();
-    if (run.layout === 'scroll') old.el.remove();
-  }
+  while (run.notes.length && run.notes[0].beat < pos - 4) run.notes.shift();
 
   showBeat(pos);
 
@@ -249,7 +343,7 @@ function frame() {
   $('streak').textContent = `✓ ${run.hits}`;
   if (run.bars !== Infinity) $('bar').style.width = `${Math.min(100, (Math.max(0, pos) / run.totalBeats) * 100)}%`;
 
-  if (pos > lastBeat + WINDOW + 0.3) {
+  if (pos > lastBeat + 1.2) {
     finish();
     return;
   }
@@ -280,16 +374,16 @@ function judge(n, result, offsetBeats = 0) {
 export function readAheadNote(midi, timeMs) {
   if (!run) return;
   const pos = beatAt(timeMs);
-  if (pos < -WINDOW) return; // ignore noodling during the count-in
+  if (pos < -0.5) return; // ignore noodling during the count-in
 
   let target = null;
   for (const n of run.notes) {
-    if (n.result || Math.abs(n.beat - pos) > WINDOW) continue;
+    if (n.result || Math.abs(n.beat - pos) > n.window) continue;
     if (!target || Math.abs(n.beat - pos) < Math.abs(target.beat - pos)) target = n;
   }
   const fb = $('feedback');
   if (!target) {
-    // Nothing due right now: a second key, or a note played twice.
+    // Nothing due right now: a second key, a note played twice, or a rest.
     run.extra++;
     flashKey(midi, 'wrong');
     fb.className = 'feedback bad';
@@ -299,7 +393,7 @@ export function readAheadNote(midi, timeMs) {
   if (midi === target.note.midi) {
     const off = pos - target.beat;
     flashKey(midi, 'right');
-    judge(target, Math.abs(off) <= ON_TIME ? 'hit' : 'loose', off);
+    judge(target, Math.abs(off) <= target.onTime ? 'hit' : 'loose', off);
   } else {
     flashKey(midi, 'wrong');
     judge(target, 'wrong');

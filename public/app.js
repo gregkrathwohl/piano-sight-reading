@@ -1,7 +1,8 @@
 import { initMIDI, midiName } from './midi.js?v=dev';
 import { $, show, starText, buildKeyboard, flashKey } from './ui.js?v=dev';
 import * as S from './staff.js?v=dev';
-import { noteLabel, randomNote, fingerFor } from './notes.js?v=dev';
+import { noteLabel, randomNote, fingerFor, LETTERS } from './notes.js?v=dev';
+import { levelFor, MAX_LEVEL } from './curriculum.js?v=dev';
 import { startReadAhead, stopReadAhead, quitReadAhead, readAheadNote, readAheadRunning } from './readahead.js?v=dev';
 
 // ---------- Modes and levels ----------
@@ -39,19 +40,9 @@ const MODES = {
   },
   read: {
     name: 'Read ahead',
-    help: 'A melody scrolls toward the blue line. Play each note as it crosses, in time with the click.',
-    levels: [
-      { title: 'First steps', desc: 'Right hand C to G, stepping', clef: 'treble', lo: 'C4', hi: 'G4', motion: 'steps', hand: RH_C, tip: TIPS.rhC },
-      { title: 'Steps and skips', desc: 'Right hand C to G', clef: 'treble', lo: 'C4', hi: 'G4', motion: 'skips', hand: RH_C, tip: TIPS.rhC },
-      { title: 'Treble octave', desc: 'Middle C up to C5', clef: 'treble', lo: 'C4', hi: 'C5', motion: 'skips', tip: TIPS.move },
-      { title: 'Left hand steps', desc: 'Bass C to G, stepping', clef: 'bass', lo: 'C3', hi: 'G3', motion: 'steps', hand: LH_C, tip: TIPS.lhC },
-      { title: 'Left hand skips', desc: 'Bass C to G', clef: 'bass', lo: 'C3', hi: 'G3', motion: 'skips', hand: LH_C, tip: TIPS.lhC },
-      { title: 'Treble with leaps', desc: 'Middle C up to G5', clef: 'treble', lo: 'C4', hi: 'G5', motion: 'leaps', tip: TIPS.move },
-      { title: 'Bass with leaps', desc: 'F2 up to middle C', clef: 'bass', lo: 'F2', hi: 'C4', motion: 'leaps', tip: TIPS.move },
-    ],
+    help: 'Play the melody in time with the click as the cursor moves along. Each level adds one new thing.',
     lengths: [8, 16, Infinity],
     lengthLabel: (n) => `${n} bars`,
-    tempos: [40, 60, 80, 100],
   },
 };
 
@@ -66,6 +57,8 @@ progress.read.click ??= 'tablet';
 progress.read.layout ??= 'page';
 progress.read.style ??= 'tunes';
 progress.read.dots ??= true;
+progress.read.path ??= 'right';
+progress.paths ??= { right: {}, left: {} }; // stars by level number
 progress.fingers ??= true;
 const saveProgress = () => localStorage.setItem(STORE_KEY, JSON.stringify(progress));
 
@@ -76,6 +69,15 @@ const modeState = (mode) =>
 const lengthValue = (v) => (v === 'endless' ? Infinity : v);
 const starsFor = (mode, i) => modeState(mode).stars[i] || 0;
 const unlocked = (mode, i) => i === 0 || starsFor(mode, i - 1) >= 2;
+// Read-ahead paths: levels are numbered from 1.
+const pathStars = (path, n) => progress.paths[path][n] || 0;
+const pathUnlocked = (path, n) => n === 1 || pathStars(path, n - 1) >= 2;
+const highestUnlocked = (path) => {
+  let n = 1;
+  while (n < MAX_LEVEL && pathUnlocked(path, n + 1)) n++;
+  return n;
+};
+const stepName = (step) => LETTERS[((step % 7) + 7) % 7] + Math.floor(step / 7);
 
 // ---------- Note-by-note mode ----------
 const NOTE_X = 180;
@@ -209,13 +211,11 @@ function finishNotes() {
 // ---------- Read-ahead mode ----------
 function startRead() {
   startReadAhead(game.level, {
-    bpm: progress.read.bpm,
     bars: game.length,
     onFinish: finishRead,
     clickMode: progress.read.click,
     fingers: progress.fingers,
     layout: progress.read.layout,
-    style: progress.read.style,
     dots: progress.read.dots,
   });
 }
@@ -243,26 +243,31 @@ function finishRead(r) {
       [r.extra, 'extra notes'],
     ],
     missed: r.missed,
-    note: `${progress.read.bpm} BPM · off the beat by ${Math.round(r.avgOffsetMs)} ms on average`,
+    note: `${game.level.bpm} BPM · off the beat by ${Math.round(r.avgOffsetMs)} ms on average`,
   });
 }
 
 // ---------- Rounds ----------
+// index: level index for note-by-note, level number (from 1) for read ahead.
 function startLevel(mode, index) {
-  const level = MODES[mode].levels[index];
+  const level = mode === 'read' ? levelFor(progress.read.path, index) : MODES[mode].levels[index];
   game = { mode, index, level, length: lengthValue(modeState(mode).length) };
-  $('levelName').textContent = `${index + 1}. ${level.title}`;
+  $('levelName').textContent = mode === 'read'
+    ? `${level.path === 'left' ? 'Left hand' : 'Right hand'} · Level ${index}: ${level.title} · ${level.desc}`
+    : `${index + 1}. ${level.title}`;
   $('feedback').innerHTML = '&nbsp;';
   $('feedback').className = 'feedback';
   $('tip').textContent = level.tip || '';
   $('tip').classList.toggle('hidden', !level.tip);
-  buildKeyboard(level, onKey);
+  // The keyboard takes note names; read-ahead levels give white-key steps.
+  const kb = mode === 'read' ? { clef: level.clef, lo: stepName(level.lo - 1), hi: stepName(level.hi + 1) } : level;
+  buildKeyboard(kb, onKey);
   show('game');
   mode === 'notes' ? startNotes() : startRead();
 }
 
 function showResults({ stars, title, stats, missed, note }) {
-  const st = modeState(game.mode);
+  const st = game.mode === 'read' ? { stars: progress.paths[game.level.path] } : modeState(game.mode);
   if (stars > (st.stars[game.index] || 0)) {
     st.stars[game.index] = stars;
     saveProgress();
@@ -272,8 +277,10 @@ function showResults({ stars, title, stats, missed, note }) {
   $('resultStats').innerHTML = stats.map(([v, label]) => `<div><b>${v}</b><span>${label}</span></div>`).join('');
   const misses = [...new Set(missed)];
   $('missed').textContent = (note ? note + '. ' : '') + (misses.length ? `Missed: ${misses.join(', ')}` : '');
-  const hasNext = game.index + 1 < MODES[game.mode].levels.length;
-  $('next').classList.toggle('hidden', !(hasNext && unlocked(game.mode, game.index + 1)));
+  const canNext = game.mode === 'read'
+    ? game.index < MAX_LEVEL && pathUnlocked(game.level.path, game.index + 1)
+    : game.index + 1 < MODES[game.mode].levels.length && unlocked(game.mode, game.index + 1);
+  $('next').classList.toggle('hidden', !canNext);
   show('results');
 }
 
@@ -306,21 +313,26 @@ function renderMenu() {
   $('modeHelp').textContent = m.help + ' Get 2 stars to unlock the next level.';
   picker('lengths', m.lengths, lengthValue(st.length), (n) => (n === Infinity ? 'Endless' : m.lengthLabel(n)),
     (n) => { st.length = n === Infinity ? 'endless' : n; });
-  $('tempos').classList.toggle('hidden', !m.tempos);
-  if (m.tempos) picker('tempos', m.tempos, progress.read.bpm, (b) => `${b} BPM`, (b) => { progress.read.bpm = b; });
+  $('tempos').classList.add('hidden');
   $('clicks').classList.toggle('hidden', mode !== 'read');
   const CLICKS = { tablet: 'Click: tablet', piano: 'Click: piano', both: 'Click: both', off: 'No click' };
   if (mode === 'read') picker('clicks', Object.keys(CLICKS), progress.read.click, (k) => CLICKS[k], (k) => { progress.read.click = k; });
-  for (const id of ['layouts', 'styles', 'dots']) $(id).classList.toggle('hidden', mode !== 'read');
+  for (const id of ['layouts', 'dots']) $(id).classList.toggle('hidden', mode !== 'read');
+  $('styles').classList.add('hidden');
   if (mode === 'read') {
     picker('layouts', ['page', 'scroll'], progress.read.layout, (k) => (k === 'page' ? 'Page' : 'Scrolling'), (k) => { progress.read.layout = k; });
-    picker('styles', ['tunes', 'wander'], progress.read.style, (k) => (k === 'tunes' ? 'Tunes' : 'Wandering'), (k) => { progress.read.style = k; });
     picker('dots', [true, false], progress.read.dots, (on) => (on ? 'Beat dots' : 'No beat dots'), (on) => { progress.read.dots = on; });
   }
   picker('fingers', [true, false], progress.fingers, (on) => (on ? 'Finger numbers' : 'No finger numbers'), (on) => { progress.fingers = on; });
 
   const box = $('levels');
   box.innerHTML = '';
+  box.className = mode === 'read' ? '' : 'levels';
+  if (mode === 'read') {
+    renderPath(box);
+    show('menu');
+    return;
+  }
   m.levels.forEach((level, i) => {
     const btn = document.createElement('button');
     const open = unlocked(mode, i);
@@ -334,6 +346,48 @@ function renderMenu() {
     box.appendChild(btn);
   });
   show('menu');
+}
+
+// Read ahead menu: hand tabs, the next level to play, and every level so far.
+function renderPath(box) {
+  const path = progress.read.path;
+  const tabs = document.createElement('div');
+  tabs.className = 'tabs';
+  for (const [k, label] of [['right', 'Right hand'], ['left', 'Left hand']]) {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.className = k === path ? 'primary' : '';
+    b.addEventListener('click', () => { progress.read.path = k; saveProgress(); renderMenu(); });
+    tabs.appendChild(b);
+  }
+  box.appendChild(tabs);
+
+  const top = highestUnlocked(path);
+  const lv = levelFor(path, top);
+  const card = document.createElement('button');
+  card.className = 'level current';
+  card.innerHTML =
+    `<span class="num">Level ${top}</span>` +
+    `<span class="title">${lv.title}</span>` +
+    `<span class="desc">${lv.desc}</span>` +
+    `<span class="lvlStars">${starText(pathStars(path, top))}</span>` +
+    `<span class="play">▶ Play</span>`;
+  card.addEventListener('click', () => startLevel('read', top));
+  box.appendChild(card);
+
+  const grid = document.createElement('div');
+  grid.className = 'levelGrid';
+  for (let n = 1; n <= Math.min(MAX_LEVEL, Math.max(top + 4, 12)); n++) {
+    const b = document.createElement('button');
+    const open = pathUnlocked(path, n);
+    const st = pathStars(path, n);
+    b.className = 'cell' + (open ? '' : ' locked') + (n === top ? ' here' : '');
+    b.title = levelFor(path, n).title;
+    b.innerHTML = `<b>${n}</b><span>${open ? '★'.repeat(st) || '·' : '🔒'}</span>`;
+    if (open) b.addEventListener('click', () => startLevel('read', n));
+    grid.appendChild(b);
+  }
+  box.appendChild(grid);
 }
 
 // Quitting mid-round still shows how you did.

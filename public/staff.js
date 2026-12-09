@@ -70,9 +70,9 @@ export function quarterNote(x, y, up) {
   return `<ellipse cx="${x}" cy="${y}" rx="7.8" ry="5.6" transform="rotate(-20 ${x} ${y})" fill="currentColor"/>` + stem;
 }
 
-// Small finger number in the style of printed fingering.
-export function fingering(x, y, up, finger) {
-  const fy = up ? y - 48 : y - 12;
+// Small finger number in the style of printed fingering: above the note, or above the stem tip.
+export function fingering(x, y, up, finger, tipY = null) {
+  const fy = up ? (tipY ?? y - 40) - 8 : y - 12;
   return `<text x="${x}" y="${fy}" class="finger" text-anchor="middle">${finger}</text>`;
 }
 
@@ -80,4 +80,59 @@ export function accidental(x, y, acc, color) {
   const sign = acc === 1 ? '♯' : '♭';
   const dy = acc === 1 ? 7 : 3;
   return `<text x="${x}" y="${y + dy}" class="clef" font-size="48" fill="${color}">${sign}</text>`;
+}
+
+const BG = '#f6f3ee'; // page color, for the hole in open noteheads
+
+// A note of any length (dur in beats), drawn in currentColor so it can be recolored.
+// up: stem direction. stemTo: y of the stem tip (for beamed notes). flag: draw an eighth's flag.
+// onLine: the note sits on a staff line (its dot goes in the space above).
+export function noteShape(x, y, up, dur, { stemTo = null, flag = true, onLine = false } = {}) {
+  const open = dur >= 2;
+  let html = open
+    ? `<ellipse cx="${x}" cy="${y}" rx="${dur >= 4 ? 8.6 : 7.8}" ry="${dur >= 4 ? 6 : 5.6}" transform="rotate(-20 ${x} ${y})" fill="currentColor"/>` +
+      `<ellipse cx="${x}" cy="${y}" rx="${dur >= 4 ? 4.4 : 4.6}" ry="${dur >= 4 ? 3 : 2.4}" transform="rotate(${dur >= 4 ? -50 : -30} ${x} ${y})" fill="${BG}"/>`
+    : `<ellipse cx="${x}" cy="${y}" rx="7.8" ry="5.6" transform="rotate(-20 ${x} ${y})" fill="currentColor"/>`;
+  let tip = null;
+  if (dur < 4) {
+    const sx = up ? x + 6.8 : x - 6.8;
+    tip = stemTo ?? (up ? y - 40 : y + 40);
+    html += `<line x1="${sx}" x2="${sx}" y1="${up ? y - 1 : y + 1}" y2="${tip}" stroke="currentColor" stroke-width="1.6"/>`;
+    if (dur === 0.5 && flag) {
+      html += up
+        ? `<path d="M${sx} ${tip} c 1 7 10 9 8 20" stroke="currentColor" stroke-width="2.2" fill="none"/>`
+        : `<path d="M${sx} ${tip} c 1 -7 10 -9 8 -20" stroke="currentColor" stroke-width="2.2" fill="none"/>`;
+    }
+  }
+  if (dur === 3 || dur === 1.5) html += `<circle cx="${x + 13}" cy="${onLine ? y - 4 : y}" r="2.2" fill="currentColor"/>`;
+  return { html, tip };
+}
+
+// The beam joining two eighth notes' stem tips.
+export function beam(x1, x2, tipY, up) {
+  const y = up ? tipY : tipY - 5;
+  return `<rect x="${x1}" y="${y}" width="${x2 - x1}" height="5" fill="currentColor"/>`;
+}
+
+// A rest centered at x. Whole rests hang from the 4th line; half rests sit on the middle line.
+export function rest(x, clef, dur) {
+  const mid = clef === 'bass' ? yBass(22) : yTreble(34);
+  if (dur >= 4) return `<rect x="${x - 7}" y="${mid - 12}" width="14" height="6" fill="currentColor"/>`;
+  if (dur >= 2) return `<rect x="${x - 7}" y="${mid - 6}" width="14" height="6" fill="currentColor"/>`;
+  const glyph = dur >= 1 ? '𝄽' : '𝄾';
+  return `<text x="${x - 8}" y="${mid + 25}" class="clef" font-size="48" fill="currentColor">${glyph}</text>`;
+}
+
+// Sharps or flats after the clef. count: +n sharps or -n flats. Returns { html, width }.
+const SHARP_STEPS = [38, 35, 39, 36, 33, 37, 34]; // treble: F C G D A E B
+const FLAT_STEPS = [34, 37, 33, 36, 32, 35, 31]; // treble: B E A D G C F
+export function keySignature(clef, count, x) {
+  const steps = count > 0 ? SHARP_STEPS : FLAT_STEPS;
+  let html = '';
+  for (let i = 0; i < Math.abs(count); i++) {
+    const step = clef === 'bass' ? steps[i] - 14 : steps[i];
+    const y = clef === 'bass' ? yBass(step) : yTreble(step);
+    html += accidental(x + i * 10, y, Math.sign(count), '#111');
+  }
+  return { html, width: Math.abs(count) * 10 };
 }
