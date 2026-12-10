@@ -25,9 +25,10 @@ const LOOK_AHEAD = 10; // beats of music kept drawn ahead of the playhead
 
 // Page layout
 const PAGE_W = 840;
-// Page layout: time runs evenly across the line, so the cursor moves at one steady speed
-// and every bar is the same width. Each bar line sits PAGE_PAD before its downbeat (so the
-// bar's first note isn't on top of it); STAFF_END is the final bar line.
+// Page layout, spaced like printed music: every bar the same width, notes inside a bar
+// spaced by length (not strictly in time). A bar's first note sits PAGE_PAD past its bar
+// line; the cursor runs the same distance past the final bar line (STAFF_END) before the
+// next line starts, so every bar takes the same time from bar line to bar line.
 const PAGE_PAD = 18;
 const STAFF_END = PAGE_W - 10 - PAGE_PAD;
 
@@ -77,6 +78,7 @@ export function startReadAhead(level, opts) {
   const pageLeft = sigX + Math.abs(keyCount) * 10 + 14;
   run = {
     level, bars, spb, onFinish, clickMode, fingers: fingers && !test, layout, dots, test, vh, keyCount, sigX, pageLeft,
+    pageBarW: (STAFF_END - pageLeft) / 4,
     totalBeats: bars * 4,
     nextLine: lineComposer(level),
     side: clef === 'bass' ? 'left' : 'right',
@@ -244,25 +246,48 @@ const barLine = (x) => {
   return `<line x1="${x}" x2="${x}" y1="${y1}" y2="${y2}" stroke="#333" stroke-width="1.4"/>`;
 };
 
-// Page layout: x of a beat within a line (0 to 16). Evenly spaced in time.
-const pageBeatW = () => (STAFF_END - run.pageLeft) / LINE;
-const pageX = (t) => run.pageLeft + PAGE_PAD + t * pageBeatW();
+// Room each note gets on the page, like printed music: longer notes get more,
+// but not in proportion, so eighth notes aren't squeezed.
+const noteRoom = (dur) => 0.55 + 0.45 * dur;
 
 // Page layout: draw line L on its system (lines alternate between the two).
+// Records the line's (beat, x) anchors so the cursor can follow the notes.
 function drawPageLine(L) {
   const sys = $('sys' + (L % 2));
   sys.innerHTML = '';
   const events = composeLine(L);
+  run.anchors = run.anchors || {};
   if (!events) return;
-  for (const e of events) e.x = pageX(e.beat - L * LINE);
+  const barW = run.pageBarW;
+  const pad = PAGE_PAD;
+  for (let b = 0; b < 4; b++) {
+    const inBar = events.filter((e) => Math.floor((e.beat - L * LINE) / 4) === b);
+    const total = inBar.reduce((a, e) => a + noteRoom(e.dur), 0);
+    let used = 0;
+    for (const e of inBar) {
+      e.x = run.pageLeft + b * barW + pad + (used / total) * (barW - pad);
+      used += noteRoom(e.dur);
+    }
+  }
+  run.anchors[L] = [...events.map((e) => [e.beat - L * LINE, e.x]), [LINE, STAFF_END + PAGE_PAD]];
   let bars = '';
-  for (let k = 1; k < 4; k++) bars += barLine(pageX(k * 4) - PAGE_PAD);
+  for (let k = 1; k < 4; k++) bars += barLine(run.pageLeft + k * barW);
   sys.innerHTML = bars;
   for (const g of drawEvents(events, (e) => e.x)) sys.appendChild(g);
 }
 
-// Page cursor: moves at a steady speed across line L.
-const pageCursorX = (L, t) => pageX(t);
+// Page cursor: slides between the notes of line L in time with the beat.
+function pageCursorX(L, t) {
+  const a = run.anchors[L];
+  if (!a) return run.pageLeft;
+  if (t <= a[0][0]) return a[0][1] + (t - a[0][0]) * (a[1][1] - a[0][1]) / Math.max(0.5, a[1][0] - a[0][0]);
+  for (let i = 0; i < a.length - 1; i++) {
+    const [t0, x0] = a[i];
+    const [t1, x1] = a[i + 1];
+    if (t < t1) return x0 + ((t - t0) / (t1 - t0)) * (x1 - x0);
+  }
+  return a[a.length - 1][1];
+}
 
 // Scroll layout: compose and draw lines until there's enough music ahead.
 function fillScroll(pos) {
