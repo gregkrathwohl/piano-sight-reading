@@ -41,7 +41,7 @@ export function click(atMs, accent) {
   osc.type = 'square';
   osc.frequency.value = accent ? 1600 : 1000;
   gain.gain.setValueAtTime(0.0001, t);
-  gain.gain.exponentialRampToValueAtTime(accent ? 0.25 : 0.15, t + 0.002);
+  gain.gain.exponentialRampToValueAtTime(accent ? 0.18 : 0.1, t + 0.002);
   gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
   osc.connect(gain).connect(ctx.destination);
   osc.start(t);

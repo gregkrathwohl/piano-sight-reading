@@ -31,11 +31,11 @@ const COUNT_IN = 4; // clicks before the first note
 const COLORS = { hit: '#1d7a3a', close: '#c49400', loose: '#e07b00', late: '#e07b00', short: '#e07b00', wrong: '#d0675f', miss: '#d0675f' };
 
 // Rhythm grading. Each right note scores for how far off the beat it was, on a bell curve:
-// 10 ms off ≈ 99.8, 20 ms ≈ 99, 50 ms ≈ 95, 100 ms ≈ 82, 200 ms ≈ 44. So a few cents of slop
-// costs little, but a 100 takes professional precision (about 15 ms on average).
+// 10 ms off ≈ 99.9, 20 ms ≈ 99.4, 50 ms ≈ 96, 100 ms ≈ 86, 200 ms ≈ 55. So a little slop
+// costs little, but a 100 takes professional precision (under about 20 ms on average).
 // The note's color says the same thing right away: green (95+), gold (75+), orange (below).
 // Long notes (half and longer) also score for being held; those turn orange if let go early.
-const SPREAD_MS = 220;
+const SPREAD_MS = 260;
 const timingScore = (errMs) => (Number.isFinite(errMs) ? Math.exp(-((errMs / SPREAD_MS) ** 2)) : 0);
 const timingClass = (score) => (score >= 0.95 ? 'hit' : score >= 0.75 ? 'close' : 'loose');
 // Held long enough: most of the note's length (a little gap before the next note is fine).
