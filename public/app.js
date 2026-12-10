@@ -259,7 +259,7 @@ function finishRead(r) {
     title:
       r.total < 16 ? 'Too short to score' :
       game.test ? (stars ? `${MEDALS[stars]} ${MEDAL_NAMES[stars]} medal!` : 'No medal yet') :
-      notes === 100 && rhythm >= 97 ? 'Perfect!' :
+      notes === 100 && rhythm === 100 ? 'Perfect!' :
       stars === 3 ? 'Excellent!' : stars === 2 ? 'Level passed!' : stars === 1 ? 'Getting there' : 'Keep practicing',
     stats: [
       [notes, 'Notes'],
