@@ -51,6 +51,8 @@ export function lineComposer(level) {
   let question = null; // { prog, rhythms, bars } of the asking line, reused by the answer
   let lineNo = 0;
   let beamBase = 0;
+  let played = 0; // notes played so far
+  const lastUsed = {}; // degree -> when it was last played (in notes)
 
   // Weighted choice of the next degree.
   function choose(chord, strong, maxLeap) {
@@ -67,7 +69,9 @@ export function lineComposer(level) {
       w /= 1 + 0.35 * Math.abs(move);
       if (Math.abs(lastMove) >= 3 && Math.sign(move) === Math.sign(lastMove)) w *= 0.15; // step back after a leap
       const off = (d - center) / Math.max(2, hi - lo);
-      w *= Math.exp(-2 * off * off); // pull toward the middle of the range
+      w *= Math.exp(-1 * off * off); // a gentle pull toward the middle of the range
+      // Notes that haven't come up in a while get more likely, so the whole range gets used.
+      w *= 1 + Math.min(2, (played - (lastUsed[d] ?? -20)) / 10);
       opts.push([d, w]);
     }
     if (!opts.length) return prev;
@@ -79,6 +83,7 @@ export function lineComposer(level) {
   function play(d) {
     if (prev !== null) lastMove = d - prev;
     prev = d;
+    lastUsed[d] = played++;
     return d;
   }
 
@@ -114,6 +119,49 @@ export function lineComposer(level) {
     return out;
   }
 
+  // Make sure the line reaches the lowest and highest notes of the level, so a level that
+  // adds a note always uses it. Swaps in the missing note where both neighbors are in reach.
+  // Leaves alone the answer's opening motif and the last note of the line.
+  function reachEnds(bars, parsed, answer) {
+    for (let b = 0; b < 4; b++) bars[b] = bars[b].slice();
+    const refs = [];
+    bars.forEach((degs, b) => degs.forEach((d, i) => { if (d !== null) refs.push({ b, i, dur: parsed[b][i].dur }); }));
+    const deg = (r) => bars[r.b][r.i];
+    const reach = (x, y) => (x.dur < 1 || y.dur < 1 ? Math.min(level.leap, 2) : level.leap);
+    for (const target of [hi, lo]) {
+      if (refs.some((r) => deg(r) === target)) continue;
+      // Rewrite a stretch of notes as a walk from the note before it, up (or down) to the
+      // target and back toward the note after it. Prefer the smallest change.
+      let best = null;
+      for (let len = 1; len <= 8; len++) {
+        for (let k = 1; k + len < refs.length; k++) {
+          if (answer && refs[k].b < 2) continue;
+          const from = deg(refs[k - 1]);
+          const to = deg(refs[k + len]);
+          for (let p = 0; p < len; p++) {
+            const seq = [];
+            for (let j = 0; j < len; j++) {
+              seq.push(j <= p
+                ? Math.round(from + ((target - from) * (j + 1)) / (p + 1))
+                : Math.round(target + ((to - target) * (j - p)) / (len - p)));
+            }
+            let ok = true;
+            for (let j = 0; j <= len && ok; j++) {
+              const x = j ? seq[j - 1] : from;
+              const y = j < len ? seq[j] : to;
+              if (Math.abs(y - x) > reach(refs[k + j - 1], refs[k + j])) ok = false;
+            }
+            if (!ok) continue;
+            let cost = Math.random();
+            for (let j = 0; j < len; j++) cost += Math.abs(deg(refs[k + j]) - seq[j]) + 0.5;
+            if (!best || cost < best.cost) best = { k, seq, cost };
+          }
+        }
+      }
+      if (best) best.seq.forEach((d, j) => { bars[refs[best.k + j].b][refs[best.k + j].i] = d; });
+    }
+  }
+
   return function nextLine() {
     const answer = lineNo % 2 === 1 && question;
     let prog, rhythms;
@@ -145,6 +193,7 @@ export function lineComposer(level) {
       }
       bars.push(degs);
     }
+    reachEnds(bars, parsed, answer);
     if (!answer) question = { prog, rhythms, bars };
     lineNo++;
 

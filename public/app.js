@@ -210,11 +210,9 @@ function finishNotes() {
       perfect ? (stars === 3 ? 'Perfect!' : 'No mistakes! Now go faster') :
       stars === 2 ? 'Level passed!' : stars === 1 ? 'Getting there' : 'Keep practicing',
     stats: [
-      [`${game.firstTry} / ${game.count}`, 'right first try'],
-      [`${avg.toFixed(1)}s`, 'average per note'],
-      [game.bestStreak, 'best streak'],
+      [Math.round(acc * 100), 'Notes'],
+      [`${avg.toFixed(1)}s`, 'Per note'],
     ],
-    missed: game.missed,
   });
 }
 
@@ -230,30 +228,28 @@ function startRead() {
   });
 }
 
+// Two scores out of 100. Notes: every note right, with extra notes counting
+// against you like missed ones. Rhythm: how close to the beat the right notes were.
 function finishRead(r) {
-  const acc = r.total ? r.hits / r.total : 0;
-  const onTimePct = r.hits ? r.onTime / r.hits : 0;
-  const perfect = r.total > 0 && r.onTime === r.total && r.extra === 0;
+  const notes = r.total ? Math.round((100 * r.hits) / (r.total + r.extra)) : 0;
+  const rhythm = r.hits ? Math.round((100 * (r.onTime + 0.5 * (r.hits - r.onTime))) / r.hits) : 0;
   // Stars need at least 4 bars, so quitting early can't earn them.
   let stars = 0;
   if (r.total >= 16) {
-    if (acc >= 0.7) stars = 1;
-    if (acc >= 0.85) stars = 2;
-    if (acc >= 0.95 && onTimePct >= 0.8 && r.extra === 0) stars = 3;
+    if (notes >= 70) stars = 1;
+    if (notes >= 85) stars = 2;
+    if (notes >= 95 && rhythm >= 90) stars = 3;
   }
   showResults({
     stars,
     title:
-      r.total < 16 ? `${r.total} notes` :
-      perfect ? 'Perfect!' :
+      r.total < 16 ? 'Too short to score' :
+      notes === 100 && rhythm === 100 ? 'Perfect!' :
       stars === 3 ? 'Excellent!' : stars === 2 ? 'Level passed!' : stars === 1 ? 'Getting there' : 'Keep practicing',
     stats: [
-      [`${r.hits} / ${r.total}`, 'right notes'],
-      [`${Math.round(onTimePct * 100)}%`, 'on the beat'],
-      [r.extra, 'extra notes'],
+      [notes, 'Notes'],
+      [rhythm, 'Rhythm'],
     ],
-    missed: r.missed,
-    note: `${game.level.bpm} BPM · off the beat by ${Math.round(r.avgOffsetMs)} ms on average`,
   });
 }
 
@@ -282,7 +278,7 @@ function startLevel(mode, index) {
   mode === 'notes' ? startNotes() : startRead();
 }
 
-function showResults({ stars, title, stats, missed, note }) {
+function showResults({ stars, title, stats }) {
   const st = game.mode === 'read' ? { stars: progress.paths[game.level.path] } : modeState(game.mode);
   if (stars > (st.stars[game.index] || 0)) {
     st.stars[game.index] = stars;
@@ -296,8 +292,6 @@ function showResults({ stars, title, stats, missed, note }) {
   $('stars').textContent = starText(stars);
   $('resultTitle').textContent = title;
   $('resultStats').innerHTML = stats.map(([v, label]) => `<div><b>${v}</b><span>${label}</span></div>`).join('');
-  const misses = [...new Set(missed)];
-  $('missed').textContent = (note ? note + '. ' : '') + (misses.length ? `Missed: ${misses.join(', ')}` : '');
   const canNext = game.mode === 'read'
     ? game.index < MAX_LEVEL && pathUnlocked(game.level.path, game.index + 1)
     : game.index + 1 < MODES[game.mode].levels.length && unlocked(game.mode, game.index + 1);

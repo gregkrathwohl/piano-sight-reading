@@ -86,8 +86,8 @@ const TIPS = {
   key: 'The key signature after the clef applies to every note with that letter, in every octave. Watch for the black keys.',
 };
 
-// Level n (1-based) on a path ('right' or 'left').
-export function levelFor(path, n) {
+// The settings of level n, before they're turned into notes.
+function stageFor(n) {
   let st;
   if (n <= STAGES.length) st = { key: 'C', ...STAGES[n - 1] };
   else {
@@ -101,6 +101,63 @@ export function levelFor(path, n) {
     };
     st.title = `${KEYS[st.key].name}: everything so far`;
   }
+  return st;
+}
+
+const RHYTHM_NAMES = { quarters: 'quarter notes', halves: 'half notes', rests: 'rests', eighths: 'eighth notes', dotted: 'dotted rhythms' };
+const ACC_SIGN = { 1: '♯', '-1': '♭', 0: '' };
+
+// One line saying what level n adds to the level before it.
+function whatsNew(n, st, tonicStep) {
+  const name = (deg) => {
+    const step = tonicStep + deg;
+    const letter = ((step % 7) + 7) % 7;
+    return LETTERS[letter] + ACC_SIGN[keyAccidentals(st.key)[letter]];
+  };
+  const list = (degs) => degs.map(name).join(', ').replace(/, ([^,]*)$/, ' and $1');
+  if (n === 1) return `Notes ${list([0, 1, 2])}`;
+  // Everything the earlier levels used.
+  const seen = { keys: new Set(), rhythms: new Set(), leap: 0, bpm: 0, lo: 0, hi: 0 };
+  for (let k = 1; k < n; k++) {
+    const p = stageFor(k);
+    seen.keys.add(p.key);
+    p.rhythm.forEach((r) => seen.rhythms.add(r));
+    seen.leap = Math.max(seen.leap, p.leap);
+    seen.bpm = Math.max(seen.bpm, p.bpm);
+    if (p.key === st.key) {
+      seen.lo = Math.min(seen.lo, p.range[0]);
+      seen.hi = Math.max(seen.hi, p.range[1]);
+    }
+  }
+  const news = [];
+  if (!seen.keys.has(st.key)) {
+    const c = KEYS[st.key].count;
+    const accs = (c > 0 ? SHARP_ORDER : FLAT_ORDER).slice(0, Math.abs(c)).map((l) => l + ACC_SIGN[Math.sign(c)]);
+    news.push(`New key: ${KEYS[st.key].name} (${accs.join(' ')})`);
+  } else {
+    const up = [], down = [];
+    for (let d = seen.hi + 1; d <= st.range[1]; d++) up.push(d);
+    for (let d = st.range[0]; d < seen.lo; d++) down.push(d);
+    if (up.length && down.length) news.push(`Wider range: ${name(st.range[0])} up to ${name(st.range[1])}`);
+    else if (up.length) news.push(`New ${up.length > 1 ? 'notes' : 'note'}: ${list(up)} on top`);
+    else if (down.length) news.push(`New ${down.length > 1 ? 'notes' : 'note'}: ${list(down)} below`);
+  }
+  const added = st.rhythm.filter((r) => !seen.rhythms.has(r)).map((r) => RHYTHM_NAMES[r]);
+  if (added.length) news.push(`New: ${added.join(', ')}`);
+  if (st.leap > seen.leap) news.push('Bigger jumps');
+  if (!news.length && st.bpm > seen.bpm) news.push('Faster');
+  if (!news.length) {
+    const was = stageFor(n - 1);
+    if (st.key !== was.key) news.push(`Back to ${KEYS[st.key].name}`);
+    else if (st.range[1] - st.range[0] > was.range[1] - was.range[0]) news.push(`Now across ${st.range[1] - st.range[0] + 1} notes`);
+  }
+  if (!news.length) news.push('Putting it together');
+  return news.join(' · ');
+}
+
+// Level n (1-based) on a path ('right' or 'left').
+export function levelFor(path, n) {
+  const st = stageFor(n);
   const left = path === 'left';
   const k = KEYS[st.key];
   // Right hand: tonic in octave 4. Left hand: tonic between C3 and F3, or G2 to B2, so it sits on the bass staff.
@@ -124,7 +181,7 @@ export function levelFor(path, n) {
     cadences: cadence,
     bpm: st.bpm,
     title: st.title,
-    desc: k.name,
+    desc: whatsNew(n, st, tonicStep),
     tip: st.tip ? TIPS[st.tip] : span > 4 ? TIPS.move : null,
     // A five-note range is played in one fixed position: thumb (right) or pinky (left) on the lowest note.
     fixedHand: span <= 4 ? { lo: tonicStep + st.range[0], side: path } : null,
