@@ -270,6 +270,7 @@ function finishRead(r) {
     note: r.hits < 8 ? '' : Math.abs(r.avgOffsetMs) < 25 ? 'Your timing was centered on the beat'
       : `On average you played ${Math.round(Math.abs(r.avgOffsetMs))} ms ${r.avgOffsetMs > 0 ? 'late' : 'early'}`,
   });
+  sendReport(r, notes, rhythm, stars);
 }
 
 // ---------- Rounds ----------
@@ -486,6 +487,39 @@ function renderSyllabus() {
 // After a round: each right note as a dot, above the line if late, below if early,
 // across the round from left to right. The green band is what counts as on the beat (±90 ms).
 // Under it, a report with the numbers, to help tell a steady delay from unsteady playing.
+// Optional: send each round's report to a report server on the same Wi-Fi (see
+// tools/report-server.py). Turned on by opening the game once with ?reportTo=https://<ip>:8443.
+const REPORT_KEY = 'sightReading.reportTo';
+{
+  const url = new URLSearchParams(location.search).get('reportTo');
+  if (url !== null) {
+    if (url) localStorage.setItem(REPORT_KEY, url);
+    else localStorage.removeItem(REPORT_KEY);
+    history.replaceState(null, '', location.pathname);
+  }
+}
+function sendReport(r, notes, rhythm, stars) {
+  const url = localStorage.getItem(REPORT_KEY);
+  if (!url) return;
+  const report = {
+    time: new Date().toISOString(),
+    level: { path: game.level.path, n: game.index, title: game.level.title, key: game.level.keyName, bpm: r.bpm },
+    test: !!game.test,
+    clickMode: r.clickMode,
+    scores: { notes, rhythm, stars },
+    avgOffsetMs: Math.round(r.avgOffsetMs),
+    midi: r.midi,
+    timing: r.timing,
+    missed: r.missed,
+    extra: r.extra,
+    userAgent: navigator.userAgent,
+  };
+  const status = (text) => { $('timingText').textContent += `\n${text}`; };
+  fetch(url.replace(/\/$/, '') + '/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(report) })
+    .then((res) => status(res.ok ? 'Report sent to the Mac ✓' : `Report not sent (${res.status})`))
+    .catch(() => status('Report not sent: open the report server address once in Chrome and choose Proceed'));
+}
+
 function renderTiming(r) {
   const t = r?.timing || [];
   $('timingCard').classList.toggle('hidden', t.length < 4);
