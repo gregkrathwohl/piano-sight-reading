@@ -134,21 +134,28 @@ const EVERYTHING = [...ALL, 'syncopation', 'sixteenths', 'triplets'];
 
 // Keys and new skills take turns: a couple of keys, then something new to learn
 // (back in an easy key), then a couple more keys.
+// Every stage belongs to a unit, shown as a section heading on the all-levels screen.
+const unit = (name, stages) => stages.map((st) => ({ ...st, unit: name }));
+const keyUnit = (key) => unit(KEYS[key].name, keyLessons(key));
+
 const STAGES = [
-  ...C_LESSONS,
-  ...keyLessons('G'), ...keyLessons('F'),
-  ...SIXTEENTHS,
-  ...keyLessons('Am'),
-  ...RANGE,
-  ...keyLessons('D'), ...keyLessons('Bb'),
-  ...SYNCOPATION,
-  ...keyLessons('Em'), ...keyLessons('Dm'),
-  ...TRIPLETS,
-  ...keyLessons('A'), ...keyLessons('Eb'),
-  ...SCALES,
-  ...keyLessons('Bm'), ...keyLessons('Gm'),
-  ...keyLessons('E'), ...keyLessons('Ab'),
-  ...keyLessons('Fsm'), ...keyLessons('Cm'),
+  ...unit('First notes', C_LESSONS.slice(0, 8)),
+  ...unit('The octave', C_LESSONS.slice(8, 13)),
+  ...unit('Rhythm', C_LESSONS.slice(13, 19)),
+  ...unit('Low and high', C_LESSONS.slice(19)),
+  ...keyUnit('G'), ...keyUnit('F'),
+  ...unit('Sixteenth notes', SIXTEENTHS),
+  ...keyUnit('Am'),
+  ...unit('Range', RANGE),
+  ...keyUnit('D'), ...keyUnit('Bb'),
+  ...unit('Syncopation', SYNCOPATION),
+  ...keyUnit('Em'), ...keyUnit('Dm'),
+  ...unit('Triplets', TRIPLETS),
+  ...keyUnit('A'), ...keyUnit('Eb'),
+  ...unit('Scales', SCALES),
+  ...keyUnit('Bm'), ...keyUnit('Gm'),
+  ...keyUnit('E'), ...keyUnit('Ab'),
+  ...keyUnit('Fsm'), ...keyUnit('Cm'),
 ];
 export const MAX_LEVEL = 150;
 
@@ -206,6 +213,7 @@ function stageFor(n) {
     rhythm: EVERYTHING,
     bpm: Math.min(120, 80 + round * 5),
     title: `${KEYS[key].name}: ${round % 2 ? 'wide and fast' : 'everything'}`,
+    unit: `Review, round ${round + 1}`,
   };
 }
 
@@ -309,6 +317,7 @@ export function levelFor(path, n) {
     cadences: cadence,
     bpm: st.bpm,
     title: st.title,
+    unit: st.unit,
     desc: whatsNew(n, st, tonicStep),
     tip: st.tip === 'key' ? keyTip(st.key) : st.tip ? TIPS[st.tip] : null,
     // A five-note range is played in one fixed position: thumb (right) or pinky (left) on the lowest note.

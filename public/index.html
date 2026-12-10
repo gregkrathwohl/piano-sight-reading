@@ -26,7 +26,7 @@
         <p id="lvDesc"></p>
         <button id="play" class="btn green big">Play</button>
         <button id="testBtn" class="btn testBtn">🏆 Take the test</button>
-        <label class="jump">Practice a different level <select id="lvSelect"></select></label>
+        <button id="allLevels" class="ghost allLevels">See all levels →</button>
       </div>
     </div>
 
@@ -72,6 +72,16 @@
   <div id="beats" class="count hidden"><span>1</span><span>+</span><span>2</span><span>+</span><span>3</span><span>+</span><span>4</span><span>+</span></div>
   <div id="feedback" class="feedback">&nbsp;</div>
   <div id="keyboard" class="keyboard"></div>
+</section>
+
+<!-- Every level, in sections, with stars and medals -->
+<section id="syllabus" class="screen hidden">
+  <header class="top">
+    <button id="sylBack" class="ghost quit">←</button>
+    <h1 id="sylTitle" class="sylTitle">All levels</h1>
+    <span id="sylTotals" class="chip"></span>
+  </header>
+  <main id="sylList" class="sylList"></main>
 </section>
 
 <!-- Before a level: what it's about -->

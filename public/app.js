@@ -83,7 +83,11 @@ const starsFor = (mode, i) => modeState(mode).stars[i] || 0;
 const unlocked = (mode, i) => i === 0 || starsFor(mode, i - 1) >= 2;
 // Read-ahead paths: levels are numbered from 1.
 const pathStars = (path, n) => progress.paths[path][n] || 0;
-const pathUnlocked = (path, n) => n === 1 || pathStars(path, n - 1) >= 2;
+const testStars = (path, n) => progress.tests[path][n] || 0;
+// Two stars in practice, or a silver medal in the test, opens the next level.
+const pathUnlocked = (path, n) => n === 1 || pathStars(path, n - 1) >= 2 || testStars(path, n - 1) >= 2;
+const MEDALS = ['', '🥉', '🥈', '🥇'];
+const MEDAL_NAMES = ['', 'Bronze', 'Silver', 'Gold'];
 const highestUnlocked = (path) => {
   let n = 1;
   while (n < MAX_LEVEL && pathUnlocked(path, n + 1)) n++;
@@ -254,7 +258,7 @@ function finishRead(r) {
     stars,
     title:
       r.total < 16 ? 'Too short to score' :
-      game.test ? (stars >= 2 ? '🏆 Test passed!' : 'Not passed yet') :
+      game.test ? (stars ? `${MEDALS[stars]} ${MEDAL_NAMES[stars]} medal!` : 'No medal yet') :
       notes === 100 && rhythm >= 97 ? 'Perfect!' :
       stars === 3 ? 'Excellent!' : stars === 2 ? 'Level passed!' : stars === 1 ? 'Getting there' : 'Keep practicing',
     stats: [
@@ -313,7 +317,8 @@ function beginRound() {
 }
 
 function showResults({ stars, title, stats }) {
-  const st = game.mode === 'read' ? { stars: progress.paths[game.level.path] } : modeState(game.mode);
+  // Practice earns stars; a test earns a medal (saved in finishRead) instead.
+  const st = game.test ? { stars: {} } : game.mode === 'read' ? { stars: progress.paths[game.level.path] } : modeState(game.mode);
   if (stars > (st.stars[game.index] || 0)) {
     st.stars[game.index] = stars;
     saveProgress();
@@ -323,7 +328,7 @@ function showResults({ stars, title, stats }) {
     progress.read.pick[game.level.path] = game.index + 1;
     saveProgress();
   }
-  $('stars').textContent = starText(stars);
+  $('stars').textContent = game.test ? MEDALS[stars] || '–' : starText(stars);
   $('resultTitle').textContent = title;
   $('resultStats').innerHTML = stats.map(([v, label]) => `<div><b>${v}</b><span>${label}</span></div>`).join('');
   const canNext = game.mode === 'read'
@@ -417,23 +422,59 @@ function renderPath() {
   $('lvTitle').textContent = lv.title;
   $('lvDesc').textContent = lv.desc;
   $('play').onclick = () => startLevel('read', n);
-  const passed = (progress.tests[path][n] || 0) >= 2;
-  $('testBtn').textContent = passed ? '🏆 Test passed · take it again' : '🏆 Take the test';
-  $('testBtn').classList.toggle('passed', passed);
+  const medal = testStars(path, n);
+  $('testBtn').textContent = medal === 3 ? '🥇 Gold medal · take the test again'
+    : medal ? `${MEDALS[medal]} ${MEDAL_NAMES[medal]} medal · go for ${MEDAL_NAMES[medal + 1].toLowerCase()}`
+    : '🏆 Take the test';
+  $('testBtn').classList.toggle('passed', medal > 0);
   $('testBtn').onclick = () => startLevel('read', n, false, true);
+  $('allLevels').onclick = () => renderSyllabus();
 
   renderProgress(path);
+}
 
-  const sel = $('lvSelect');
-  sel.innerHTML = '';
-  for (let k = top; k >= 1; k--) {
-    const o = document.createElement('option');
-    o.value = k;
-    o.textContent = `${k}. ${levelFor(path, k).title} ${'★'.repeat(pathStars(path, k))}${(progress.tests[path][k] || 0) >= 2 ? ' 🏆' : ''}`;
-    o.selected = k === n;
-    sel.appendChild(o);
+// Every level on this path, in sections: stars from practice, medals from tests.
+// Opens scrolled to where you are. Locked levels can be tried after a warning.
+function renderSyllabus() {
+  const path = progress.read.path;
+  const top = highestUnlocked(path);
+  let stars = 0;
+  const medals = [0, 0, 0, 0];
+  let html = '';
+  let unitName = null;
+  for (let n = 1; n <= MAX_LEVEL; n++) {
+    const lv = levelFor(path, n);
+    const st = pathStars(path, n);
+    const md = testStars(path, n);
+    stars += st;
+    medals[md]++;
+    if (lv.unit !== unitName) {
+      if (unitName !== null) html += '</div>';
+      unitName = lv.unit;
+      html += `<h3 class="unitHead">${unitName}</h3><div class="unit">`;
+    }
+    const cls = n === top ? 'here' : n < top ? 'done' : 'locked';
+    html +=
+      `<button class="lvRow ${cls}" data-n="${n}"${n === top ? ' id="sylHere"' : ''}>` +
+      `<span class="bubble">${n > top ? '🔒' : n}</span>` +
+      `<span class="info"><b>${n > top ? `${n}. ` : ''}${lv.title}</b><small>${lv.desc}</small></span>` +
+      `<span class="marks"><span class="rowStars">${starHTML(st)}</span><span class="medal">${MEDALS[md]}</span></span>` +
+      `</button>`;
   }
-  sel.onchange = () => { progress.read.pick[path] = +sel.value; saveProgress(); renderMenu(); };
+  html += '</div>';
+  $('sylList').innerHTML = html;
+  $('sylTitle').textContent = path === 'left' ? 'Bass levels' : 'Treble levels';
+  $('sylTotals').textContent = `★ ${stars}   🥇 ${medals[3]}  🥈 ${medals[2]}  🥉 ${medals[1]}`;
+  for (const row of $('sylList').querySelectorAll('.lvRow')) {
+    row.addEventListener('click', () => {
+      const n = +row.dataset.n;
+      if (n > top && !confirm(`You're not at level ${n} yet. Want to try it anyway?`)) return;
+      startLevel('read', n);
+    });
+  }
+  show('syllabus');
+  $('sylHere')?.scrollIntoView({ block: 'center' });
+
 }
 
 // A small line chart: the highest level reached on each day you practiced (last 14 practice days).
@@ -513,6 +554,7 @@ $('quit').addEventListener('click', () => {
 $('toMenu').addEventListener('click', renderMenu);
 $('again').addEventListener('click', () => startLevel(game.mode, game.index, true, game.test));
 $('introBack').addEventListener('click', renderMenu);
+$('sylBack').addEventListener('click', renderMenu);
 $('next').addEventListener('click', () => startLevel(game.mode, game.index + 1));
 
 // ---------- Piano ----------
