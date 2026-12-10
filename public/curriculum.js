@@ -38,7 +38,7 @@ export function keyAccidentals(key) {
 }
 
 // Rhythm patterns for one 4/4 bar. q quarter, h half, w whole, e eighth (ee: a beamed pair),
-// ssss four beamed sixteenths, dh dotted half, dq dotted quarter, r quarter rest, hr half rest.
+// ttt three triplet eighths, ssss four beamed sixteenths, dh dotted half, dq dotted quarter, r quarter rest, hr half rest.
 export const RHYTHMS = {
   quarters: ['q q q q'],
   halves: ['h q q', 'q q h', 'h h', 'q h q'],
@@ -47,6 +47,7 @@ export const RHYTHMS = {
   dottedHalf: ['dh q', 'q dh'],
   dottedQuarter: ['dq e q q', 'q dq e q', 'dq e h', 'h dq e'],
   syncopation: ['e q e q q', 'q e q e q', 'e q e h', 'q q e q e'],
+  triplets: ['ttt q q q', 'q ttt q q', 'q q ttt q', 'h ttt q', 'ttt ttt h', 'q ttt h'],
   sixteenths: ['ssss q q q', 'q ssss q q', 'q q ssss q', 'h ssss q', 'ssss ssss h', 'q ee ssss q'],
 };
 // Last bar of a line: the final note is held, so the phrase feels finished.
@@ -108,6 +109,15 @@ const SIXTEENTHS = [
   lv([0, 7], 2, ['quarters', 'halves', 'eighths', 'sixteenths'], 65, 'Sixteenth runs'),
   lv([-3, 7], 3, [...ALL, 'sixteenths'], 70, 'Runs and rhythms'),
 ];
+const TRIPLETS = [
+  lv([0, 4], 2, ['quarters', 'triplets'], 60, 'Triplets', 'triplet'),
+  lv([0, 7], 2, ['quarters', 'halves', 'eighths', 'triplets'], 65, 'Triplets and eighths', 'tripletVsEighth'),
+  lv([-3, 7], 3, [...ALL, 'triplets'], 70, 'Triplets in the mix'),
+];
+const SCALES = [
+  lv([0, 7], 1, ['quarters', 'eighths'], 70, 'Scale runs', 'scale'),
+  lv([-3, 9], 1, ['quarters', 'eighths', 'sixteenths'], 70, 'Long scale runs'),
+];
 const RANGE = [
   lv([4, 12], 3, ['quarters', 'halves', 'eighths'], 70, 'Up high', 'high'),
   lv([-3, 11], 4, BASIC, 75, 'Big range'),
@@ -120,21 +130,23 @@ const SYNCOPATION = [
 ];
 
 const MASTERY_KEYS = ['C', 'Am', 'G', 'Em', 'F', 'Dm', 'D', 'Bm', 'Bb', 'Gm', 'A', 'Fsm', 'Eb', 'Cm', 'E', 'Ab'];
-const EVERYTHING = [...ALL, 'syncopation', 'sixteenths'];
+const EVERYTHING = [...ALL, 'syncopation', 'sixteenths', 'triplets'];
 
-// Keys come first (circle of fifths, then their relative minors); harder rhythms and
-// ranges are spread between them.
+// Keys and new skills take turns: a couple of keys, then something new to learn
+// (back in an easy key), then a couple more keys.
 const STAGES = [
   ...C_LESSONS,
   ...keyLessons('G'), ...keyLessons('F'),
-  ...keyLessons('Am'),
-  ...keyLessons('D'), ...keyLessons('Bb'),
-  ...keyLessons('Em'), ...keyLessons('Dm'),
-  ...RANGE,
-  ...keyLessons('A'), ...keyLessons('Eb'),
   ...SIXTEENTHS,
-  ...keyLessons('Bm'), ...keyLessons('Gm'),
+  ...keyLessons('Am'),
+  ...RANGE,
+  ...keyLessons('D'), ...keyLessons('Bb'),
   ...SYNCOPATION,
+  ...keyLessons('Em'), ...keyLessons('Dm'),
+  ...TRIPLETS,
+  ...keyLessons('A'), ...keyLessons('Eb'),
+  ...SCALES,
+  ...keyLessons('Bm'), ...keyLessons('Gm'),
   ...keyLessons('E'), ...keyLessons('Ab'),
   ...keyLessons('Fsm'), ...keyLessons('Cm'),
 ];
@@ -156,6 +168,9 @@ const TIPS = {
   sixteenth: 'Sixteenth notes have two beams: four notes per click. They usually move in a run of steps, so let your fingers roll evenly. Count "1 e + a".',
   high: 'These notes sit high on the staff and above it. Count ledger lines up from the top line, and look for landmarks: the top line of the treble staff is F, of the bass staff is A.',
   leaps: 'Jumps of an octave or more. Look ahead to the next note and move your whole hand early, so you land on time.',
+  triplet: 'Triplets: three notes squeezed evenly into one click, marked with a small 3. Count "1-trip-let, 2-trip-let" and keep them even, with no long-short.',
+  tripletVsEighth: 'Now triplets and eighth notes both show up. Eighths split a click in two ("1 +"), triplets in three ("1-trip-let"). Check for the 3 before you play.',
+  scale: 'Scale runs: long lines of steps, up and down the key. Use the fingering to keep going without running out of fingers: the thumb tucks under on the way up and a finger crosses over on the way down.',
   sync: 'Syncopation: a note that starts on the "+" and holds across the beat. Keep counting "1 + 2 +" and feel where the beat is, even when you don\'t play on it.',
 };
 
@@ -196,7 +211,7 @@ function stageFor(n) {
 
 const RHYTHM_NAMES = {
   quarters: 'quarter notes', halves: 'half notes', rests: 'rests', eighths: 'eighth notes',
-  dottedHalf: 'dotted halves', dottedQuarter: 'dotted quarters', syncopation: 'syncopation', sixteenths: 'sixteenth notes',
+  dottedHalf: 'dotted halves', dottedQuarter: 'dotted quarters', syncopation: 'syncopation', sixteenths: 'sixteenth notes', triplets: 'triplets',
 };
 const ACC_SIGN = { 1: '♯', '-1': '♭', 0: '' };
 

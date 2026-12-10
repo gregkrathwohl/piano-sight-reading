@@ -182,10 +182,11 @@ function drawEvents(events, xOf) {
     const steps = group.map((e) => e.note.step);
     const ys = steps.map((st) => S.noteY(clef, st));
     const up = steps.reduce((a, b) => a + b, 0) / steps.length < middleStep();
-    const len = group[0].dur < 0.5 ? 44 : 36; // room for a second beam
+    const sixteenths = group[0].dur === 0.25;
+    const len = sixteenths ? 44 : 36; // room for a second beam
     const tip = up ? Math.min(...ys) - len : Math.max(...ys) + len;
-    const levels = group[0].dur < 0.5 ? 2 : 1;
-    group.forEach((e, i) => beamOf.set(e, { up, tip, last: group[group.length - 1], first: i === 0, levels }));
+    const triplet = group.length === 3 && Math.abs(group[0].dur - 1 / 3) < 0.01;
+    group.forEach((e, i) => beamOf.set(e, { up, tip, last: group[group.length - 1], first: i === 0, levels: sixteenths ? 2 : 1, triplet }));
   }
 
   for (const e of events) {
@@ -206,6 +207,8 @@ function drawEvents(events, xOf) {
         const x2 = xOf(b.last);
         const sx = (xx) => (up ? xx + 6.8 : xx - 6.8);
         for (let k = 0; k < b.levels; k++) html += S.beam(sx(x) - 0.8, sx(x2) + 0.8, b.tip, up, k);
+        // A small 3 over (or under) the beam marks a triplet.
+        if (b.triplet) html += `<text x="${(sx(x) + sx(x2)) / 2}" y="${up ? b.tip - (run.fingers ? 22 : 6) : b.tip + 16}" text-anchor="middle" class="tuplet">3</text>`;
       }
       if (run.fingers && e.finger) html += S.fingering(x, y, up, e.finger, shape.tip);
       g.innerHTML = html;

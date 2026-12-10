@@ -42,6 +42,11 @@ function parseRhythm(pattern) {
       beam++;
       for (let k = 0; k < 4; k++) out.push({ t: t + k * 0.25, dur: 0.25, rest: false, beam, run: k });
       t += 1;
+    } else if (tok === 'ttt') {
+      // Three triplet eighths in one beat, under one beam: played as a run of steps.
+      beam++;
+      for (let k = 0; k < 3; k++) out.push({ t: t + k / 3, dur: 1 / 3, rest: false, beam, run: k });
+      t += 1;
     } else {
       out.push({ t, dur: DUR[tok], rest: tok === 'r' || tok === 'hr', beam: 0 });
       t += DUR[tok];
@@ -118,13 +123,13 @@ export function lineComposer(level) {
         targets.sort((a, b) => Math.abs(a - (prev ?? center)) - Math.abs(b - (prev ?? center)));
         return play(targets[0] ?? choose(chord, true, level.leap));
       }
-      if (e.dur === 0.25 && e.run > 0) {
+      if (e.run > 0) {
         // A run: keep stepping the same way, turning around at the edge of the range.
         let next = prev + runDir;
         if (next < lo || next > hi) { runDir = -runDir; next = prev + runDir; }
         return play(next);
       }
-      if (e.dur === 0.25) {
+      if (e.run === 0) {
         const start = play(choose(chord, true, 2));
         runDir = start + 3 > hi ? -1 : start - 3 < lo ? 1 : Math.random() < 0.5 ? 1 : -1;
         return start;
