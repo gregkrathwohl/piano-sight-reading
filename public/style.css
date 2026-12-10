@@ -198,3 +198,5 @@ button.ghost { background: none; border: none; padding: 12px 16px; color: var(--
 .lvRow.here .bubble { background: var(--blue); border-bottom-color: var(--blue-edge); }
 .lvRow.locked { opacity: .5; }
 .lvRow.locked .bubble { background: var(--line); border-bottom-color: #d0d0d0; font-size: 16px; }
+
+.resultNote { margin: -10px 0 18px; font-size: 14px; color: var(--muted); min-height: 1em; }

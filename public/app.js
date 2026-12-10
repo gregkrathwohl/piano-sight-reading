@@ -265,6 +265,9 @@ function finishRead(r) {
       [notes, 'Notes'],
       [rhythm, 'Rhythm'],
     ],
+    // A steady lean one way is worth knowing: it can be a delay in the click, not you.
+    note: r.hits < 8 ? '' : Math.abs(r.avgOffsetMs) < 25 ? 'Your timing was centered on the beat'
+      : `On average you played ${Math.round(Math.abs(r.avgOffsetMs))} ms ${r.avgOffsetMs > 0 ? 'late' : 'early'}`,
   });
 }
 
@@ -316,7 +319,7 @@ function beginRound() {
   mode === 'notes' ? startNotes() : startRead();
 }
 
-function showResults({ stars, title, stats }) {
+function showResults({ stars, title, stats, note = '' }) {
   // Practice earns stars; a test earns a medal (saved in finishRead) instead.
   const st = game.test ? { stars: {} } : game.mode === 'read' ? { stars: progress.paths[game.level.path] } : modeState(game.mode);
   if (stars > (st.stars[game.index] || 0)) {
@@ -330,6 +333,7 @@ function showResults({ stars, title, stats }) {
   }
   $('stars').textContent = game.test ? MEDALS[stars] || '–' : starText(stars);
   $('resultTitle').textContent = title;
+  $('resultNote').textContent = note;
   $('resultStats').innerHTML = stats.map(([v, label]) => `<div><b>${v}</b><span>${label}</span></div>`).join('');
   const canNext = game.mode === 'read'
     ? game.index < MAX_LEVEL && pathUnlocked(game.level.path, game.index + 1)

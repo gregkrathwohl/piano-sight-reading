@@ -27,12 +27,15 @@ const LOOK_AHEAD = 10; // beats of music kept drawn ahead of the playhead
 const PAGE_W = 840;
 
 const COUNT_IN = 4; // clicks before the first note
-const COLORS = { hit: '#1d7a3a', loose: '#1d7a3a', late: '#e58b00', short: '#e58b00', wrong: '#d0675f', miss: '#d0675f' };
+// hit: on the beat. close: a little off. loose: clearly off. late: outside the window altogether.
+const COLORS = { hit: '#1d7a3a', close: '#c49400', loose: '#e07b00', late: '#e07b00', short: '#e07b00', wrong: '#d0675f', miss: '#d0675f' };
 
-// Rhythm grading. A right note inside the window always counts (and turns green), but the
-// Rhythm score is based on how far off the beat it was, and on how long the key was held.
-const GRACE_MS = 15; // this close to the beat is perfect
-const ZERO_MS = 250; // this far off scores nothing for timing
+// Rhythm grading. Each right note scores for how far off the beat it was, and its color
+// says the same thing right away: green (score 85+), gold (50+), orange (below 50).
+// Long notes (half and longer) also score for being held; those turn orange if let go early.
+const GRACE_MS = 30; // this close to the beat is perfect
+const ZERO_MS = 350; // this far off scores nothing for timing
+const timingClass = (score) => (score >= 0.85 ? 'hit' : score >= 0.5 ? 'close' : 'loose');
 const timingScore = (errMs) => Math.max(0, Math.min(1, 1 - (Math.abs(errMs) - GRACE_MS) / (ZERO_MS - GRACE_MS)));
 // Held long enough: most of the note's length (a little gap before the next note is fine).
 const fullHold = (dur) => dur - Math.min(0.4, dur * 0.3);
@@ -383,12 +386,13 @@ function judge(n, result, offsetBeats = 0) {
   const fb = $('feedback');
   if (result === 'late') {
     run.hits++;
-  } else if (result === 'hit' || result === 'loose') {
+  } else if (result === 'hit' || result === 'close' || result === 'loose') {
     run.hits++;
     if (result === 'hit') run.onTime++;
-    run.offsets.push(Math.abs(offsetBeats * run.spb));
+    run.offsets.push(offsetBeats * run.spb);
     fb.className = result === 'hit' ? 'feedback good' : 'feedback warn';
-    fb.textContent = result === 'hit' ? '✓' : offsetBeats < 0 ? 'Early' : 'Late';
+    const way = offsetBeats < 0 ? 'early' : 'late';
+    fb.textContent = result === 'hit' ? '✓' : result === 'close' ? `A little ${way}` : way[0].toUpperCase() + way.slice(1);
   } else {
     run.missed.push(noteLabel(n.note));
     if (result === 'miss') {
@@ -468,7 +472,7 @@ export function readAheadNote(midi, timeMs) {
     if (before && before.releaseBeat == null) before.releaseBeat = pos;
     run.held.set(midi, target);
     run.scored.push(target);
-    judge(target, Math.abs(off) <= target.onTime ? 'hit' : 'loose', off);
+    judge(target, timingClass(timingScore(target.errMs)), off);
     return;
   }
 
@@ -518,13 +522,15 @@ export function readAheadNote(midi, timeMs) {
 function finish() {
   const r = run;
   stopReadAhead();
+  // Average signed offset: tells a steady delay (always late) apart from unsteady timing.
   const avgOff = r.offsets.length ? r.offsets.reduce((a, b) => a + b, 0) / r.offsets.length : 0;
-  // Rhythm: each right note scores for timing, scaled by how well it was held.
+  // Rhythm: each right note scores for timing; long notes also for how well they were held.
   const end = (performance.now() - r.startMs) / r.spb; // keys still down count as held until now
   let sum = 0;
   for (const n of r.scored) {
     const held = (n.releaseBeat ?? end) - n.pressBeat;
-    sum += timingScore(n.errMs) * (0.5 + 0.5 * holdScore(held, n.dur));
+    const hold = n.dur >= 1.5 ? 0.7 + 0.3 * holdScore(held, n.dur) : 1;
+    sum += timingScore(n.errMs) * hold;
   }
   const rhythm = r.scored.length ? Math.round((100 * sum) / r.scored.length) : 0;
   r.onFinish({
