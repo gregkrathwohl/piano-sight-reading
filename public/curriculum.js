@@ -16,6 +16,14 @@ export const KEYS = {
   Eb: { name: 'E♭ major', tonic: 'E', count: -3 },
   E: { name: 'E major', tonic: 'E', count: 4 },
   Ab: { name: 'A♭ major', tonic: 'A', count: -4 },
+  // Minor keys (natural minor): same key signature as the major key three half steps up.
+  Am: { name: 'A minor', tonic: 'A', count: 0, minor: true },
+  Em: { name: 'E minor', tonic: 'E', count: 1, minor: true },
+  Dm: { name: 'D minor', tonic: 'D', count: -1, minor: true },
+  Bm: { name: 'B minor', tonic: 'B', count: 2, minor: true },
+  Gm: { name: 'G minor', tonic: 'G', count: -2, minor: true },
+  Fsm: { name: 'F♯ minor', tonic: 'F', count: 3, minor: true },
+  Cm: { name: 'C minor', tonic: 'C', count: -3, minor: true },
 };
 const SHARP_ORDER = ['F', 'C', 'G', 'D', 'A', 'E', 'B'];
 const FLAT_ORDER = ['B', 'E', 'A', 'D', 'G', 'C', 'F'];
@@ -111,20 +119,26 @@ const SYNCOPATION = [
   lv([-3, 7], 4, [...ALL, 'syncopation', 'sixteenths'], 80, 'Everything in C, faster'),
 ];
 
-const MASTERY_KEYS = ['C', 'G', 'F', 'D', 'Bb', 'A', 'Eb', 'E', 'Ab'];
+const MASTERY_KEYS = ['C', 'Am', 'G', 'Em', 'F', 'Dm', 'D', 'Bm', 'Bb', 'Gm', 'A', 'Fsm', 'Eb', 'Cm', 'E', 'Ab'];
 const EVERYTHING = [...ALL, 'syncopation', 'sixteenths'];
 
+// Keys come first (circle of fifths, then their relative minors); harder rhythms and
+// ranges are spread between them.
 const STAGES = [
   ...C_LESSONS,
   ...keyLessons('G'), ...keyLessons('F'),
-  ...SIXTEENTHS,
+  ...keyLessons('Am'),
   ...keyLessons('D'), ...keyLessons('Bb'),
+  ...keyLessons('Em'), ...keyLessons('Dm'),
   ...RANGE,
   ...keyLessons('A'), ...keyLessons('Eb'),
+  ...SIXTEENTHS,
+  ...keyLessons('Bm'), ...keyLessons('Gm'),
   ...SYNCOPATION,
   ...keyLessons('E'), ...keyLessons('Ab'),
+  ...keyLessons('Fsm'), ...keyLessons('Cm'),
 ];
-export const MAX_LEVEL = 100;
+export const MAX_LEVEL = 150;
 
 const TIPS = {
   three: 'Put your thumb on the first note and keep one finger on each key. Play one note on each click, and keep going even if you miss one.',
@@ -148,6 +162,13 @@ const TIPS = {
 // What a new key means for your fingers.
 function keyTip(key) {
   const k = KEYS[key];
+  if (k.minor) {
+    const rel = Object.values(KEYS).find((m) => !m.minor && m.count === k.count);
+    const home = k.name.split(' ')[0];
+    const sig = k.count === 0 ? 'no sharps or flats' : `the same key signature as ${rel.name}`;
+    return `${k.name}: ${sig}, but now ${home} is home. Melodies circle around ${home} and end on it, which gives the darker, minor sound. ` +
+      `We're back to five notes, starting on ${home}.`;
+  }
   const order = (k.count > 0 ? SHARP_ORDER : FLAT_ORDER).slice(0, Math.abs(k.count));
   const sign = k.count > 0 ? '♯' : '♭';
   const names = order.map((l) => l + sign);
@@ -175,7 +196,7 @@ function stageFor(n) {
 
 const RHYTHM_NAMES = {
   quarters: 'quarter notes', halves: 'half notes', rests: 'rests', eighths: 'eighth notes',
-  dottedHalf: 'dotted half notes', dottedQuarter: 'dotted quarter notes', syncopation: 'syncopation', sixteenths: 'sixteenth notes',
+  dottedHalf: 'dotted halves', dottedQuarter: 'dotted quarters', syncopation: 'syncopation', sixteenths: 'sixteenth notes',
 };
 const ACC_SIGN = { 1: '♯', '-1': '♭', 0: '' };
 
@@ -208,7 +229,7 @@ function whatsNew(n, st, tonicStep) {
   if (!seen.keys.has(st.key)) {
     const c = KEYS[st.key].count;
     const accs = (c > 0 ? SHARP_ORDER : FLAT_ORDER).slice(0, Math.abs(c)).map((l) => l + ACC_SIGN[Math.sign(c)]);
-    news.push(`New key: ${KEYS[st.key].name} (${accs.join(' ')})`);
+    news.push(`New key: ${KEYS[st.key].name} (${accs.length ? accs.join(' ') : 'no sharps or flats'})`);
   } else {
     const up = [], down = [];
     for (let d = seen.hi + 1; d <= st.range[1]; d++) up.push(d);
@@ -237,6 +258,15 @@ function whatsNew(n, st, tonicStep) {
   return news.join(' · ');
 }
 
+// The bar rhythms a level picks from. Rests are good counting practice but get tiring,
+// so a bar has a rest only about one time in five.
+function rhythmPatterns(sets) {
+  const rests = sets.includes('rests') ? RHYTHMS.rests : [];
+  const others = sets.filter((r) => r !== 'rests').flatMap((r) => RHYTHMS[r]);
+  const copies = rests.length ? Math.max(1, Math.round((4 * rests.length) / others.length)) : 1;
+  return [...Array(copies).fill(others).flat(), ...rests];
+}
+
 // Level n (1-based) on a path ('right' or 'left').
 export function levelFor(path, n) {
   const st = stageFor(n);
@@ -254,12 +284,13 @@ export function levelFor(path, n) {
     clef: left ? 'bass' : 'treble',
     key: st.key,
     keyName: k.name,
+    minor: !!k.minor,
     keyAcc: keyAccidentals(st.key),
     tonicStep,
     lo: tonicStep + st.range[0],
     hi: tonicStep + st.range[1],
     leap: st.leap,
-    patterns: st.rhythm.flatMap((r) => RHYTHMS[r]),
+    patterns: rhythmPatterns(st.rhythm),
     cadences: cadence,
     bpm: st.bpm,
     title: st.title,

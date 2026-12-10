@@ -8,10 +8,20 @@
 
 import { makeNote } from './notes.js?v=dev';
 
-// Chords as scale degrees (0 = tonic).
-const CHORDS = { I: [0, 2, 4], ii: [1, 3, 5], IV: [3, 5, 0], V: [4, 6, 1], vi: [5, 0, 2] };
-const QUESTIONS = [['I', 'IV', 'V', 'V'], ['I', 'vi', 'ii', 'V'], ['I', 'IV', 'I', 'V'], ['I', 'V', 'IV', 'V']];
-const ANSWER_ENDS = [['V', 'I'], ['IV', 'I'], ['ii', 'I'], ['V', 'I']];
+// Chords as scale degrees (0 = tonic). Major keys use the upper-case-I set, minor keys
+// (natural minor, so no accidentals) the lower-case-i set.
+const CHORDS = {
+  I: [0, 2, 4], ii: [1, 3, 5], IV: [3, 5, 0], V: [4, 6, 1], vi: [5, 0, 2],
+  i: [0, 2, 4], III: [2, 4, 6], iv: [3, 5, 0], v: [4, 6, 1], VI: [5, 0, 2], VII: [6, 1, 3],
+};
+const MAJOR = {
+  questions: [['I', 'IV', 'V', 'V'], ['I', 'vi', 'ii', 'V'], ['I', 'IV', 'I', 'V'], ['I', 'V', 'IV', 'V']],
+  answerEnds: [['V', 'I'], ['IV', 'I'], ['ii', 'I'], ['V', 'I']],
+};
+const MINOR = {
+  questions: [['i', 'iv', 'v', 'v'], ['i', 'VI', 'iv', 'v'], ['i', 'VII', 'VI', 'v'], ['i', 'III', 'iv', 'v']],
+  answerEnds: [['v', 'i'], ['iv', 'i'], ['VII', 'i'], ['VI', 'i']],
+};
 const DUR = { q: 1, h: 2, w: 4, e: 0.5, dh: 3, dq: 1.5, r: 1, hr: 2 };
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -46,6 +56,7 @@ export function lineComposer(level) {
   const lo = level.lo - level.tonicStep; // range in degrees
   const hi = level.hi - level.tonicStep;
   const center = (lo + hi) / 2;
+  const mode = level.minor ? MINOR : MAJOR;
   const toNote = (deg) => {
     const step = level.tonicStep + deg;
     return makeNote(step, level.keyAcc[mod7(step)]);
@@ -183,10 +194,10 @@ export function lineComposer(level) {
     const answer = lineNo % 2 === 1 && question;
     let prog, rhythms;
     if (answer) {
-      prog = [question.prog[0], question.prog[1], ...pick(ANSWER_ENDS)];
+      prog = [question.prog[0], question.prog[1], ...pick(mode.answerEnds)];
       rhythms = [question.rhythms[0], question.rhythms[1], pick(level.patterns), pick(level.cadences)];
     } else {
-      prog = pick(QUESTIONS);
+      prog = pick(mode.questions);
       const r1 = pick(level.patterns);
       rhythms = [r1, Math.random() < 0.6 ? r1 : pick(level.patterns), pick(level.patterns), pick(level.cadences)];
     }
