@@ -66,8 +66,8 @@ export function startReadAhead(level, opts) {
   const bottom = staffBottom + 18;
   const cursor =
     `<g id="raCursor">` +
-    `<rect id="raHead" x="-14" y="${top}" width="28" height="${bottom - top}" rx="6" fill="#2b5fd9" opacity="0.12"/>` +
-    `<line x1="0" x2="0" y1="${top}" y2="${bottom}" stroke="#2b5fd9" stroke-width="2" opacity="0.6"/>` +
+    `<rect id="raHead" x="-14" y="${top}" width="28" height="${bottom - top}" rx="6" fill="#1cb0f6" opacity="0.12"/>` +
+    `<line x1="0" x2="0" y1="${top}" y2="${bottom}" stroke="#1cb0f6" stroke-width="2" opacity="0.6"/>` +
     `</g>`;
   const sig = S.keySignature(clef, keyCount, sigX).html;
 

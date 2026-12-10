@@ -46,30 +46,30 @@ export const CADENCES = {
 // Hand-written start of each path. Ranges are scale degrees from the tonic (0 = tonic, 4 = fifth note).
 // leap: biggest jump in steps. rhythm: pattern sets in use. tip: shown when the level starts.
 const STAGES = [
-  { range: [0, 2], leap: 1, rhythm: ['quarters'], bpm: 50, title: 'Three notes', tip: 'three' },
-  { range: [0, 3], leap: 1, rhythm: ['quarters'], bpm: 50, title: 'Four notes' },
-  { range: [0, 4], leap: 1, rhythm: ['quarters'], bpm: 55, title: 'Five-finger position', tip: 'five' },
-  { range: [0, 4], leap: 2, rhythm: ['quarters'], bpm: 55, title: 'Skips' },
-  { range: [0, 4], leap: 2, rhythm: ['quarters', 'halves'], bpm: 60, title: 'Half notes', tip: 'half' },
-  { range: [0, 4], leap: 3, rhythm: ['quarters', 'halves'], bpm: 60, title: 'Bigger skips' },
-  { range: [0, 4], leap: 2, rhythm: ['quarters', 'halves', 'rests'], bpm: 60, title: 'Rests', tip: 'rest' },
-  { range: [0, 5], leap: 2, rhythm: ['quarters', 'halves'], bpm: 60, title: 'Six notes', tip: 'move' },
-  { range: [0, 6], leap: 2, rhythm: ['quarters', 'halves'], bpm: 60, title: 'Seven notes' },
-  { range: [0, 7], leap: 2, rhythm: ['quarters', 'halves'], bpm: 60, title: 'Full octave' },
-  { range: [0, 7], leap: 4, rhythm: ['quarters', 'halves', 'rests'], bpm: 65, title: 'Octave with leaps' },
-  { range: [0, 4], leap: 2, rhythm: ['quarters', 'eighths'], bpm: 55, title: 'Eighth notes', tip: 'eighth' },
-  { range: [0, 7], leap: 2, rhythm: ['quarters', 'halves', 'eighths'], bpm: 60, title: 'Eighths across the octave' },
-  { range: [0, 7], leap: 3, rhythm: ['quarters', 'halves', 'dotted'], bpm: 60, title: 'Dotted rhythms', tip: 'dotted' },
-  { range: [-3, 7], leap: 3, rhythm: ['quarters', 'halves', 'eighths', 'rests'], bpm: 65, title: 'Below the tonic' },
-  { key: 'G', range: [0, 4], leap: 2, rhythm: ['quarters', 'halves'], bpm: 60, title: 'G major', tip: 'key' },
-  { key: 'G', range: [0, 7], leap: 3, rhythm: ['quarters', 'halves', 'eighths'], bpm: 60, title: 'G major octave' },
-  { key: 'F', range: [0, 4], leap: 2, rhythm: ['quarters', 'halves'], bpm: 60, title: 'F major', tip: 'key' },
-  { key: 'F', range: [0, 7], leap: 3, rhythm: ['quarters', 'halves', 'eighths', 'dotted'], bpm: 60, title: 'F major octave' },
-  { range: [-3, 9], leap: 5, rhythm: ['quarters', 'halves', 'eighths', 'dotted', 'rests'], bpm: 70, title: 'Wide range' },
-  { key: 'D', range: [0, 7], leap: 3, rhythm: ['quarters', 'halves', 'eighths'], bpm: 60, title: 'D major', tip: 'key' },
-  { key: 'Bb', range: [0, 7], leap: 3, rhythm: ['quarters', 'halves', 'eighths'], bpm: 60, title: 'B♭ major', tip: 'key' },
-  { key: 'A', range: [0, 7], leap: 3, rhythm: ['quarters', 'halves', 'eighths', 'dotted'], bpm: 60, title: 'A major', tip: 'key' },
-  { key: 'Eb', range: [0, 7], leap: 3, rhythm: ['quarters', 'halves', 'eighths', 'dotted'], bpm: 60, title: 'E♭ major', tip: 'key' },
+  { range: [0, 2], leap: 1, rhythm: ['quarters'], bpm: 60, title: 'Three notes', tip: 'three' },
+  { range: [0, 3], leap: 1, rhythm: ['quarters'], bpm: 60, title: 'Four notes' },
+  { range: [0, 4], leap: 1, rhythm: ['quarters'], bpm: 65, title: 'Five-finger position', tip: 'five' },
+  { range: [0, 4], leap: 2, rhythm: ['quarters'], bpm: 65, title: 'Skips' },
+  { range: [0, 4], leap: 2, rhythm: ['quarters', 'halves'], bpm: 70, title: 'Half notes', tip: 'half' },
+  { range: [0, 4], leap: 3, rhythm: ['quarters', 'halves'], bpm: 70, title: 'Bigger skips' },
+  { range: [0, 4], leap: 2, rhythm: ['quarters', 'halves', 'rests'], bpm: 70, title: 'Rests', tip: 'rest' },
+  { range: [0, 5], leap: 2, rhythm: ['quarters', 'halves'], bpm: 70, title: 'Six notes', tip: 'move' },
+  { range: [0, 6], leap: 2, rhythm: ['quarters', 'halves'], bpm: 70, title: 'Seven notes' },
+  { range: [0, 7], leap: 2, rhythm: ['quarters', 'halves'], bpm: 70, title: 'Full octave' },
+  { range: [0, 7], leap: 4, rhythm: ['quarters', 'halves', 'rests'], bpm: 75, title: 'Octave with leaps' },
+  { range: [0, 4], leap: 2, rhythm: ['quarters', 'eighths'], bpm: 65, title: 'Eighth notes', tip: 'eighth' },
+  { range: [0, 7], leap: 2, rhythm: ['quarters', 'halves', 'eighths'], bpm: 70, title: 'Eighths across the octave' },
+  { range: [0, 7], leap: 3, rhythm: ['quarters', 'halves', 'dotted'], bpm: 70, title: 'Dotted rhythms', tip: 'dotted' },
+  { range: [-3, 7], leap: 3, rhythm: ['quarters', 'halves', 'eighths', 'rests'], bpm: 75, title: 'Below the tonic' },
+  { key: 'G', range: [0, 4], leap: 2, rhythm: ['quarters', 'halves'], bpm: 70, title: 'G major', tip: 'key' },
+  { key: 'G', range: [0, 7], leap: 3, rhythm: ['quarters', 'halves', 'eighths'], bpm: 70, title: 'G major octave' },
+  { key: 'F', range: [0, 4], leap: 2, rhythm: ['quarters', 'halves'], bpm: 70, title: 'F major', tip: 'key' },
+  { key: 'F', range: [0, 7], leap: 3, rhythm: ['quarters', 'halves', 'eighths', 'dotted'], bpm: 70, title: 'F major octave' },
+  { range: [-3, 9], leap: 5, rhythm: ['quarters', 'halves', 'eighths', 'dotted', 'rests'], bpm: 80, title: 'Wide range' },
+  { key: 'D', range: [0, 7], leap: 3, rhythm: ['quarters', 'halves', 'eighths'], bpm: 70, title: 'D major', tip: 'key' },
+  { key: 'Bb', range: [0, 7], leap: 3, rhythm: ['quarters', 'halves', 'eighths'], bpm: 70, title: 'B♭ major', tip: 'key' },
+  { key: 'A', range: [0, 7], leap: 3, rhythm: ['quarters', 'halves', 'eighths', 'dotted'], bpm: 70, title: 'A major', tip: 'key' },
+  { key: 'Eb', range: [0, 7], leap: 3, rhythm: ['quarters', 'halves', 'eighths', 'dotted'], bpm: 70, title: 'E♭ major', tip: 'key' },
 ];
 const ALL_RHYTHMS = ['quarters', 'halves', 'eighths', 'dotted', 'rests'];
 const CYCLE = ['C', 'G', 'F', 'D', 'Bb', 'A', 'Eb'];
@@ -97,9 +97,9 @@ export function levelFor(path, n) {
       range: [-3, 9],
       leap: 5,
       rhythm: ALL_RHYTHMS,
-      bpm: Math.min(120, 70 + Math.floor(k / CYCLE.length) * 6),
+      bpm: Math.min(120, 80 + Math.floor(k / CYCLE.length) * 5),
     };
-    st.title = `${KEYS[st.key].name} at ${st.bpm} BPM`;
+    st.title = `${KEYS[st.key].name}: everything so far`;
   }
   const left = path === 'left';
   const k = KEYS[st.key];
@@ -124,7 +124,7 @@ export function levelFor(path, n) {
     cadences: cadence,
     bpm: st.bpm,
     title: st.title,
-    desc: `${k.name} · ${st.bpm} BPM`,
+    desc: k.name,
     tip: st.tip ? TIPS[st.tip] : span > 4 ? TIPS.move : null,
     // A five-note range is played in one fixed position: thumb (right) or pinky (left) on the lowest note.
     fixedHand: span <= 4 ? { lo: tonicStep + st.range[0], side: path } : null,

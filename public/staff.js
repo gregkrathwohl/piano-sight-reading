@@ -57,7 +57,7 @@ export function wholeNote(x, y, color) {
   return (
     `<g transform="translate(${x} ${y})">` +
     `<ellipse rx="9" ry="6.2" fill="${color}"/>` +
-    `<ellipse rx="4.6" ry="3.2" transform="rotate(-35)" fill="#f6f3ee"/>` +
+    `<ellipse rx="4.6" ry="3.2" transform="rotate(-35)" fill="#fff"/>` +
     `</g>`
   );
 }
@@ -82,7 +82,7 @@ export function accidental(x, y, acc, color) {
   return `<text x="${x}" y="${y + dy}" class="clef" font-size="48" fill="${color}">${sign}</text>`;
 }
 
-const BG = '#f6f3ee'; // page color, for the hole in open noteheads
+const BG = '#fff'; // page color, for the hole in open noteheads
 
 // A note of any length (dur in beats), drawn in currentColor so it can be recolored.
 // up: stem direction. stemTo: y of the stem tip (for beamed notes). flag: draw an eighth's flag.

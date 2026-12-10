@@ -4,35 +4,56 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <title>Sight Reading</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&display=swap">
 <link rel="stylesheet" href="style.css?v=dev">
 </head>
 <body>
 
-<!-- Level picker -->
+<!-- Menu -->
 <section id="menu" class="screen">
   <header class="top">
     <h1>Sight Reading</h1>
     <span id="midiChip" class="chip">Checking for piano…</span>
   </header>
-  <div id="modes" class="tabs"></div>
-  <p id="modeHelp" class="sub"></p>
-  <div class="pickers">
-    <div id="lengths" class="picker"></div>
-    <div id="tempos" class="picker"></div>
-    <div id="clicks" class="picker"></div>
-    <div id="fingers" class="picker"></div>
-    <div id="layouts" class="picker"></div>
-    <div id="styles" class="picker"></div>
-    <div id="dots" class="picker"></div>
-  </div>
-  <div id="levels" class="levels"></div>
-  <p class="foot"><a href="test.html">Piano connection test</a></p>
+  <main class="menuBody">
+    <div id="modes" class="seg"></div>
+
+    <div id="readMenu">
+      <div id="clefs" class="clefTabs"></div>
+      <div class="hero">
+        <div class="heroTop"><span id="lvNum" class="lvNum"></span><span id="lvStars" class="lvStars"></span></div>
+        <h2 id="lvTitle"></h2>
+        <p id="lvDesc"></p>
+        <button id="play" class="btn green big">Play</button>
+        <label class="jump">Practice a different level <select id="lvSelect"></select></label>
+      </div>
+    </div>
+
+    <div id="notesMenu">
+      <p id="modeHelp" class="sub"></p>
+      <div id="levels" class="levels"></div>
+    </div>
+
+    <div class="card options">
+      <div class="row" id="speedRow"><span class="label">Speed</span><div id="speeds" class="seg small"></div></div>
+      <div class="row"><span class="label">Length</span><div id="lengths" class="seg small"></div></div>
+    </div>
+
+    <details class="card settings">
+      <summary>⚙️ Settings</summary>
+      <div class="row" id="clickRow"><span class="label">Metronome</span><div id="clicks" class="seg small"></div></div>
+      <div class="row" id="layoutRow"><span class="label">Music</span><div id="layouts" class="seg small"></div></div>
+      <div class="row" id="dotsRow"><span class="label">Beat dots</span><div id="dots" class="seg small"></div></div>
+      <div class="row"><span class="label">Finger numbers</span><div id="fingers" class="seg small"></div></div>
+      <p class="foot"><a href="test.html">Piano connection test</a></p>
+    </details>
+  </main>
 </section>
 
 <!-- Playing a round -->
 <section id="game" class="screen hidden">
   <header class="top">
-    <button id="quit" class="ghost">✕</button>
+    <button id="quit" class="ghost quit">✕</button>
     <div id="levelName" class="levelName"></div>
     <div class="stats">
       <span id="progress"></span>
@@ -55,9 +76,9 @@
     <div id="resultStats" class="resultStats"></div>
     <div id="missed" class="missed"></div>
     <div class="buttons">
-      <button id="again">Play again</button>
-      <button id="next" class="primary">Next level →</button>
-      <button id="toMenu" class="ghost">Levels</button>
+      <button id="next" class="btn green">Next level</button>
+      <button id="again" class="btn">Play again</button>
+      <button id="toMenu" class="ghost">Back to menu</button>
     </div>
   </div>
 </section>
