@@ -1,10 +1,11 @@
 // Talks to the piano over Web MIDI, both ways.
-// initMIDI(onNote, onStatus):
+// initMIDI(onNote, onStatus, onRelease):
 //   onNote(midiNumber, velocity, timeMs) fires for each key press; timeMs is on the performance.now() clock.
+//   onRelease(midiNumber, timeMs) fires when a key comes back up.
 //   onStatus({ supported, inputs: [names], outputs: [names], error }) fires whenever devices change.
 let access = null;
 
-export async function initMIDI(onNote, onStatus) {
+export async function initMIDI(onNote, onStatus, onRelease = () => {}) {
   if (!navigator.requestMIDIAccess) {
     onStatus({ supported: false, inputs: [], outputs: [], error: 'This browser has no Web MIDI support.' });
     return;
@@ -23,7 +24,9 @@ export async function initMIDI(onNote, onStatus) {
       input.onmidimessage = (e) => {
         const [status, note, velocity] = e.data;
         const type = status & 0xf0;
-        if (type === 0x90 && velocity > 0) onNote(note, velocity, e.timeStamp || performance.now());
+        const t = e.timeStamp || performance.now();
+        if (type === 0x90 && velocity > 0) onNote(note, velocity, t);
+        else if (type === 0x80 || type === 0x90) onRelease(note, t); // note-off, or note-on with velocity 0
       };
     }
     const outputs = [...access.outputs.values()].map((o) => o.name || 'MIDI device');

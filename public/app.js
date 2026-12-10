@@ -3,7 +3,7 @@ import { $, show, starText, buildKeyboard, flashKey } from './ui.js?v=dev';
 import * as S from './staff.js?v=dev';
 import { noteLabel, randomNote, fingerFor, LETTERS } from './notes.js?v=dev';
 import { levelFor, MAX_LEVEL } from './curriculum.js?v=dev';
-import { startReadAhead, stopReadAhead, quitReadAhead, readAheadNote, readAheadRunning } from './readahead.js?v=dev';
+import { startReadAhead, stopReadAhead, quitReadAhead, readAheadNote, readAheadRelease, readAheadRunning } from './readahead.js?v=dev';
 
 // ---------- Modes and levels ----------
 // Hand-position advice shown above the staff, plus five-finger positions for finger numbers.
@@ -229,22 +229,23 @@ function startRead() {
 }
 
 // Two scores out of 100. Notes: every note right, with extra notes counting
-// against you like missed ones. Rhythm: how close to the beat the right notes were.
+// against you like missed ones. Rhythm: how close to the beat the right notes were,
+// and whether they were held for their full length (worked out in readahead.js).
 function finishRead(r) {
   const notes = r.total ? Math.round((100 * r.hits) / (r.total + r.extra)) : 0;
-  const rhythm = r.hits ? Math.round((100 * (r.onTime + 0.5 * (r.hits - r.onTime))) / r.hits) : 0;
+  const rhythm = r.rhythm;
   // Stars need at least 4 bars, so quitting early can't earn them.
   let stars = 0;
   if (r.total >= 16) {
     if (notes >= 70) stars = 1;
     if (notes >= 85) stars = 2;
-    if (notes >= 95 && rhythm >= 90) stars = 3;
+    if (notes >= 95 && rhythm >= 85) stars = 3;
   }
   showResults({
     stars,
     title:
       r.total < 16 ? 'Too short to score' :
-      notes === 100 && rhythm === 100 ? 'Perfect!' :
+      notes === 100 && rhythm >= 97 ? 'Perfect!' :
       stars === 3 ? 'Excellent!' : stars === 2 ? 'Level passed!' : stars === 1 ? 'Getting there' : 'Keep practicing',
     stats: [
       [notes, 'Notes'],
@@ -273,7 +274,7 @@ function startLevel(mode, index) {
   $('tip').classList.toggle('hidden', !level.tip);
   // The keyboard takes note names; read-ahead levels give white-key steps.
   const kb = mode === 'read' ? { clef: level.clef, lo: stepName(level.lo - 1), hi: stepName(level.hi + 1) } : level;
-  buildKeyboard(kb, onKey);
+  buildKeyboard(kb, onKey, onKeyUp);
   show('game');
   mode === 'notes' ? startNotes() : startRead();
 }
@@ -300,6 +301,10 @@ function showResults({ stars, title, stats }) {
 }
 
 // Every key press, from the piano or the screen.
+function onKeyUp(midi, timeMs) {
+  if (game?.mode === 'read') readAheadRelease(midi, timeMs);
+}
+
 function onKey(midi, timeMs) {
   if (!game || $('game').classList.contains('hidden')) return;
   game.mode === 'notes' ? notesNote(midi) : readAheadNote(midi, timeMs);
@@ -422,7 +427,8 @@ initMIDI(
     const on = supported && inputs.length > 0;
     chip.classList.toggle('on', on);
     chip.textContent = on ? `🎹 ${inputs[0]}` : 'No piano connected: tap the keys';
-  }
+  },
+  onKeyUp
 );
 
 renderMenu();

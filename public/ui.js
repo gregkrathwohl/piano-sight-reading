@@ -52,8 +52,8 @@ export function click(atMs, accent) {
 const keyEls = new Map(); // midi -> element
 
 // Whole octaves covering the level, at least two octaves wide.
-// onKey(midi, timeMs) fires on each tap.
-export function buildKeyboard(level, onKey) {
+// onKey(midi, timeMs) fires on each tap; onKeyUp(midi, timeMs) when the finger lifts.
+export function buildKeyboard(level, onKey, onKeyUp = () => {}) {
   let lo = Math.floor(stepOf(level.lo) / 7);
   let hi = Math.floor(stepOf(level.hi) / 7);
   while (hi - lo < 1) level.clef === 'bass' ? hi++ : lo--;
@@ -70,7 +70,7 @@ export function buildKeyboard(level, onKey) {
       const white = document.createElement('div');
       white.className = 'white';
       if (l === 0) white.textContent = 'C' + oct;
-      addKey(white, midi, onKey);
+      addKey(white, midi, onKey, onKeyUp);
       kb.appendChild(white);
       // Black key after C, D, F, G, A.
       if ([0, 1, 3, 4, 5].includes(l)) {
@@ -78,7 +78,7 @@ export function buildKeyboard(level, onKey) {
         black.className = 'black';
         black.style.left = `${(w + 1) * width - width * 0.3}%`;
         black.style.width = `${width * 0.6}%`;
-        addKey(black, midi + 1, onKey);
+        addKey(black, midi + 1, onKey, onKeyUp);
         kb.appendChild(black);
       }
       w++;
@@ -86,13 +86,23 @@ export function buildKeyboard(level, onKey) {
   }
 }
 
-function addKey(el, midi, onKey) {
+function addKey(el, midi, onKey, onKeyUp) {
   keyEls.set(midi, el);
+  let down = false;
   el.addEventListener('pointerdown', (e) => {
     e.preventDefault();
+    el.setPointerCapture?.(e.pointerId);
+    down = true;
     playTone(midi);
     onKey(midi, e.timeStamp || performance.now());
   });
+  const up = (e) => {
+    if (!down) return;
+    down = false;
+    onKeyUp(midi, e.timeStamp || performance.now());
+  };
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
 }
 
 export function flashKey(midi, cls) {

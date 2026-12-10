@@ -27,7 +27,19 @@ const LOOK_AHEAD = 10; // beats of music kept drawn ahead of the playhead
 const PAGE_W = 840;
 
 const COUNT_IN = 4; // clicks before the first note
-const COLORS = { hit: '#1d7a3a', loose: '#c77700', wrong: '#b3261e', miss: '#b3261e' };
+const COLORS = { hit: '#1d7a3a', loose: '#1d7a3a', short: '#e58b00', wrong: '#b3261e', miss: '#b3261e' };
+
+// Rhythm grading. A right note inside the window always counts (and turns green), but the
+// Rhythm score is based on how far off the beat it was, and on how long the key was held.
+const GRACE_MS = 20; // this close to the beat is perfect
+const ZERO_MS = 300; // this far off scores nothing for timing
+const timingScore = (errMs) => Math.max(0, Math.min(1, 1 - (Math.abs(errMs) - GRACE_MS) / (ZERO_MS - GRACE_MS)));
+// Held long enough: most of the note's length (a little gap before the next note is fine).
+const fullHold = (dur) => dur - Math.min(0.4, dur * 0.3);
+const holdScore = (heldBeats, dur) => {
+  const full = fullHold(dur);
+  return Math.max(0, Math.min(1, (heldBeats - 0.4 * full) / (0.6 * full)));
+};
 
 let run = null;
 
@@ -57,6 +69,8 @@ export function startReadAhead(level, opts) {
     startMs: performance.now() + 800 + COUNT_IN * spb,
     lastClick: -COUNT_IN - 1,
     hits: 0, onTime: 0, judged: 0, extra: 0,
+    scored: [], // right notes, for the Rhythm score
+    held: new Map(), // midi -> the right note it's still holding down
     offsets: [], missed: [],
     raf: 0,
   };
@@ -331,6 +345,7 @@ function frame() {
   }
   while (run.notes.length && run.notes[0].beat < pos - 4) run.notes.shift();
 
+  for (const n of run.held.values()) drawHold(n, pos);
   showBeat(pos);
 
   const fb = $('feedback');
@@ -371,6 +386,48 @@ function judge(n, result, offsetBeats = 0) {
 }
 
 // A key press from the piano or the on-screen keyboard.
+// x of a beat on the music, for the hold bars.
+function xOfBeat(n, beat) {
+  if (run.layout !== 'page') return scrollX(beat);
+  const L = Math.floor(n.beat / LINE);
+  return pageCursorX(L, Math.min(LINE, beat - L * LINE));
+}
+
+// A bar through the note showing when the key went down and how long it stayed down.
+function drawHold(n, pos) {
+  if (!n.el?.parentNode) return;
+  if (!n.bar) {
+    n.bar = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    n.bar.setAttribute('height', 10);
+    n.bar.setAttribute('rx', 5);
+    n.bar.setAttribute('y', S.noteY(run.level.clef, n.note.step) - 5);
+    n.bar.setAttribute('fill', '#58cc02');
+    n.bar.setAttribute('opacity', 0.35);
+    n.el.parentNode.insertBefore(n.bar, n.el);
+  }
+  const x0 = xOfBeat(n, n.pressBeat);
+  n.bar.setAttribute('x', x0);
+  n.bar.setAttribute('width', Math.max(4, xOfBeat(n, pos) - x0));
+}
+
+// A key came up: if it was holding a right note, see whether it was held long enough.
+export function readAheadRelease(midi, timeMs) {
+  if (!run) return;
+  const n = run.held.get(midi);
+  if (!n) return;
+  run.held.delete(midi);
+  const pos = beatAt(timeMs);
+  n.releaseBeat = pos;
+  drawHold(n, pos);
+  if (n.dur >= 1.5 && holdScore(pos - n.pressBeat, n.dur) < 0.9) {
+    if (n.el) n.el.style.color = COLORS.short;
+    if (n.bar) n.bar.setAttribute('fill', '#ff9600');
+    const fb = $('feedback');
+    fb.className = 'feedback warn';
+    fb.textContent = `Hold it for ${n.dur} beats`;
+  }
+}
+
 export function readAheadNote(midi, timeMs) {
   if (!run) return;
   const pos = beatAt(timeMs);
@@ -393,6 +450,12 @@ export function readAheadNote(midi, timeMs) {
   if (midi === target.note.midi) {
     const off = pos - target.beat;
     flashKey(midi, 'right');
+    target.pressBeat = pos;
+    target.errMs = off * run.spb;
+    const before = run.held.get(midi); // a press with no release seen: it ends here
+    if (before && before.releaseBeat == null) before.releaseBeat = pos;
+    run.held.set(midi, target);
+    run.scored.push(target);
     judge(target, Math.abs(off) <= target.onTime ? 'hit' : 'loose', off);
   } else {
     flashKey(midi, 'wrong');
@@ -406,12 +469,21 @@ function finish() {
   const r = run;
   stopReadAhead();
   const avgOff = r.offsets.length ? r.offsets.reduce((a, b) => a + b, 0) / r.offsets.length : 0;
+  // Rhythm: each right note scores for timing, scaled by how well it was held.
+  const end = (performance.now() - r.startMs) / r.spb; // keys still down count as held until now
+  let sum = 0;
+  for (const n of r.scored) {
+    const held = (n.releaseBeat ?? end) - n.pressBeat;
+    sum += timingScore(n.errMs) * (0.5 + 0.5 * holdScore(held, n.dur));
+  }
+  const rhythm = r.scored.length ? Math.round((100 * sum) / r.scored.length) : 0;
   r.onFinish({
     total: r.judged,
     hits: r.hits,
     onTime: r.onTime,
     extra: r.extra,
     avgOffsetMs: avgOff,
+    rhythm,
     missed: r.missed,
   });
 }
