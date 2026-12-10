@@ -27,17 +27,26 @@ const LOOK_AHEAD = 10; // beats of music kept drawn ahead of the playhead
 const PAGE_W = 840;
 
 const COUNT_IN = 4; // clicks before the first note
-// hit: on the beat. close: a little off. loose: clearly off. late: outside the window altogether.
-const COLORS = { hit: '#1d7a3a', close: '#c49400', loose: '#e07b00', late: '#e07b00', short: '#e07b00', wrong: '#d0675f', miss: '#d0675f' };
+// hit: on the beat (green). loose: clearly early or late (orange). late: outside the window.
+const COLORS = { hit: '#1d7a3a', loose: '#e07b00', late: '#e07b00', short: '#e07b00', wrong: '#d0675f', miss: '#d0675f' };
 
-// Rhythm grading. Each right note scores for how far off the beat it was, on a bell curve:
-// 10 ms off ≈ 99.9, 20 ms ≈ 99.4, 50 ms ≈ 96, 100 ms ≈ 86, 200 ms ≈ 55. So a little slop
-// costs little, but a 100 takes professional precision (under about 20 ms on average).
-// The note's color says the same thing right away: green (95+), gold (75+), orange (below).
-// Long notes (half and longer) also score for being held; those turn orange if let go early.
-const SPREAD_MS = 260;
-const timingScore = (errMs) => (Number.isFinite(errMs) ? Math.exp(-((errMs / SPREAD_MS) ** 2)) : 0);
-const timingClass = (score) => (score >= 0.95 ? 'hit' : score >= 0.75 ? 'close' : 'loose');
+// Rhythm grading. Each right note scores for how far off the beat it was:
+//   within 15 ms: 100 · green up to 90 ms, sliding to 88 · orange beyond, falling fast:
+//   150 ms → 65, 250 ms → 40, 400 ms → 0.
+// So all green lands around 88–100 (100 only with professional precision, ~20 ms 95+),
+// and all orange lands around 50–65. Long notes (half and longer) also score for being held.
+const GREEN_MS = 90;
+const CURVE = [[0, 1], [15, 1], [GREEN_MS, 0.88], [150, 0.65], [250, 0.4], [400, 0]];
+function timingScore(errMs) {
+  const e = Math.abs(errMs);
+  if (!Number.isFinite(e)) return 0;
+  for (let i = 1; i < CURVE.length; i++) {
+    const [x0, y0] = CURVE[i - 1], [x1, y1] = CURVE[i];
+    if (e <= x1) return y0 + ((e - x0) / (x1 - x0)) * (y1 - y0);
+  }
+  return 0;
+}
+const timingClass = (errMs) => (Math.abs(errMs) <= GREEN_MS ? 'hit' : 'loose');
 // Held long enough: most of the note's length (a little gap before the next note is fine).
 const fullHold = (dur) => dur - Math.min(0.4, dur * 0.3);
 const holdScore = (heldBeats, dur) => {
@@ -335,8 +344,9 @@ function frame() {
   const pos = beatAt(performance.now());
   const lastBeat = run.totalBeats - 1;
 
-  // Metronome: schedule each click a little before it's due.
-  while (run.lastClick + 1 <= pos + 0.3 && run.lastClick + 1 <= lastBeat) {
+  // Metronome: send each click just before it's due. Only ~25 ms ahead: some devices play
+  // MIDI the moment it's sent, ignoring the timestamp, and a click sent early sounds early.
+  while (run.lastClick + 1 <= lastBeat && run.startMs + (run.lastClick + 1) * run.spb <= performance.now() + 25) {
     const b = ++run.lastClick;
     metronome(run.startMs + b * run.spb, ((b % 4) + 4) % 4 === 0);
   }
@@ -387,13 +397,13 @@ function judge(n, result, offsetBeats = 0) {
   const fb = $('feedback');
   if (result === 'late') {
     run.hits++;
-  } else if (result === 'hit' || result === 'close' || result === 'loose') {
+  } else if (result === 'hit' || result === 'loose') {
     run.hits++;
     if (result === 'hit') run.onTime++;
     run.offsets.push(offsetBeats * run.spb);
     fb.className = result === 'hit' ? 'feedback good' : 'feedback warn';
     const way = offsetBeats < 0 ? 'early' : 'late';
-    fb.textContent = result === 'hit' ? '✓' : result === 'close' ? `A little ${way}` : way[0].toUpperCase() + way.slice(1);
+    fb.textContent = result === 'hit' ? '✓' : way[0].toUpperCase() + way.slice(1);
   } else {
     run.missed.push(noteLabel(n.note));
     if (result === 'miss') {
@@ -473,7 +483,7 @@ export function readAheadNote(midi, timeMs) {
     if (before && before.releaseBeat == null) before.releaseBeat = pos;
     run.held.set(midi, target);
     run.scored.push(target);
-    judge(target, timingClass(timingScore(target.errMs)), off);
+    judge(target, timingClass(target.errMs), off);
     return;
   }
 

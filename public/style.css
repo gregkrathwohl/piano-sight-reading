@@ -115,13 +115,14 @@ button.ghost { background: none; border: none; padding: 12px 16px; color: var(--
 .count span.on { color: var(--blue); }
 .count span:first-child.on { color: var(--blue-edge); }
 .count span:nth-child(even).on { color: var(--blue-line); }
-.count span.pulse { animation: landSoft .3s ease-out; }
-.count span:nth-child(odd).pulse { animation: land .35s cubic-bezier(.2, 1.6, .4, 1); }
-.count span:first-child.pulse { animation: landOne .4s cubic-bezier(.2, 1.6, .4, 1); }
-@keyframes land { from { transform: scale(1.6); } to { transform: scale(1); } }
-@keyframes landOne { from { transform: scale(2); } to { transform: scale(1.15); } }
-@keyframes landSoft { from { transform: scale(1.2); } to { transform: scale(1); } }
+.count span.pulse { animation: landSoft .12s ease-out; }
+.count span:nth-child(odd).pulse { animation: land .12s ease-out; }
+/* Biggest the instant the beat lands, then a quick settle: no wind-up, no bounce. */
+@keyframes land { from { transform: scale(1.35); } to { transform: scale(1); } }
+@keyframes landSoft { from { transform: scale(1.1); } to { transform: scale(1); } }
 .count span:first-child.on { transform: scale(1.15); }
+.count span:first-child.pulse { animation: landOne .12s ease-out; }
+@keyframes landOne { from { transform: scale(1.55); } to { transform: scale(1.15); } }
 
 /* Level intro */
 #intro { align-items: center; justify-content: center; }
