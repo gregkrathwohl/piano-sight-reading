@@ -25,6 +25,11 @@ const LOOK_AHEAD = 10; // beats of music kept drawn ahead of the playhead
 
 // Page layout
 const PAGE_W = 840;
+// Page layout: where each line's staff ends, and how far past a bar line the bar's first
+// note sits. The cursor runs the same distance past the final bar line before the next
+// line starts, so every bar takes the same time from bar line to bar line.
+const PAGE_PAD = 18;
+const STAFF_END = PAGE_W - 10 - PAGE_PAD;
 
 const COUNT_IN = 4; // clicks before the first note
 // hit: on the beat (green). loose: clearly early or late (orange). late: outside the window.
@@ -71,7 +76,7 @@ export function startReadAhead(level, opts) {
   const pageLeft = sigX + Math.abs(keyCount) * 10 + 14;
   run = {
     level, bars, spb, onFinish, clickMode, fingers: fingers && !test, layout, dots, test, vh, keyCount, sigX, pageLeft,
-    pageBarW: (PAGE_W - pageLeft - 14) / 4,
+    pageBarW: (STAFF_END - pageLeft) / 4,
     totalBeats: bars * 4,
     nextLine: lineComposer(level),
     side: clef === 'bass' ? 'left' : 'right',
@@ -105,8 +110,8 @@ export function startReadAhead(level, opts) {
     svg.innerHTML =
       [0, 1].map((k) =>
         `<g transform="translate(0 ${k * vh})">` +
-        S.staffLines(clef, 20, PAGE_W - 10) + sig +
-        `<line x1="${PAGE_W - 10}" x2="${PAGE_W - 10}" y1="${staffTop}" y2="${staffBottom}" stroke="#333" stroke-width="1.4"/>` +
+        S.staffLines(clef, 20, STAFF_END) + sig +
+        `<line x1="${STAFF_END}" x2="${STAFF_END}" y1="${staffTop}" y2="${staffBottom}" stroke="#333" stroke-width="1.4"/>` +
         `<g id="sys${k}"></g></g>`
       ).join('') + cursor;
     drawPageLine(0);
@@ -251,7 +256,7 @@ function drawPageLine(L) {
   run.anchors = run.anchors || {};
   if (!events) return;
   const barW = run.pageBarW;
-  const pad = 18;
+  const pad = PAGE_PAD;
   for (let b = 0; b < 4; b++) {
     const inBar = events.filter((e) => Math.floor((e.beat - L * LINE) / 4) === b);
     const total = inBar.reduce((a, e) => a + noteRoom(e.dur), 0);
@@ -261,7 +266,7 @@ function drawPageLine(L) {
       used += noteRoom(e.dur);
     }
   }
-  run.anchors[L] = [...events.map((e) => [e.beat - L * LINE, e.x]), [LINE, PAGE_W - 16]];
+  run.anchors[L] = [...events.map((e) => [e.beat - L * LINE, e.x]), [LINE, STAFF_END + PAGE_PAD]];
   let bars = '';
   for (let k = 1; k < 4; k++) bars += barLine(run.pageLeft + k * barW);
   sys.innerHTML = bars;
