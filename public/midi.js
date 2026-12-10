@@ -54,7 +54,7 @@ export function sendNote(note, { channel = 0, velocity = 80, atMs, durMs = 80 } 
 // Sounds to try for a metronome click through the piano.
 export const CLICK_SOUNDS = {
   // The very top key (C8): short and percussive. Beat 1 is the same key, played harder.
-  topNote: { label: 'Top piano key', channel: 0, note: 108, accentNote: 108, velocity: 30, accentVelocity: 72 },
+  topNote: { label: 'Top piano key', channel: 0, note: 108, accentNote: 108, velocity: 38, accentVelocity: 90 },
   pianoHigh: { label: 'High piano notes (a fifth higher on 1)', channel: 0, note: 96, accentNote: 103, velocity: 45 },
   pianoTop: { label: 'Very high piano note', channel: 0, note: 105, accentNote: 108, velocity: 50 },
   drumStick: { label: 'Drum: side stick', channel: 9, note: 37, accentNote: 37, velocity: 80 },
