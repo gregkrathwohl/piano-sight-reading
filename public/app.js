@@ -382,7 +382,7 @@ function renderMenu() {
   $('readMenu').classList.toggle('hidden', !read);
   if (!read) $('progressCard').classList.add('hidden');
   $('notesMenu').classList.toggle('hidden', read);
-  for (const id of ['speedRow', 'clickRow', 'pianoSoundRow', 'layoutRow', 'dotsRow']) $(id).classList.toggle('hidden', !read);
+  for (const id of ['speedRow', 'clickRow', 'pianoSoundRow', 'layoutRow', 'dotsRow', 'reportRow']) $(id).classList.toggle('hidden', !read);
 
   picker('lengths', m.lengths, lengthValue(st.length), (n) => (n === Infinity ? 'Endless' : m.lengthLabel(n)),
     (n) => { st.length = n === Infinity ? 'endless' : n; });
@@ -405,6 +405,12 @@ function renderMenu() {
       });
     picker('layouts', ['page', 'scroll'], progress.read.layout, (k) => (k === 'page' ? 'Page' : 'Scrolling'), (k) => { progress.read.layout = k; });
     picker('dots', [true, false], progress.read.dots, (on) => (on ? 'On' : 'Off'), (on) => { progress.read.dots = on; });
+    const reporting = !!localStorage.getItem(REPORT_KEY);
+    picker('reports', [true, false], reporting, (on) => (on ? 'On' : 'Off'), (on) => {
+      if (on) localStorage.setItem(REPORT_KEY, MAC_REPORT_URL);
+      else localStorage.removeItem(REPORT_KEY);
+    });
+    checkReportServer();
     renderPath();
   } else {
     renderNoteLevels(m);
@@ -490,6 +496,7 @@ function renderSyllabus() {
 // Optional: send each round's report to a report server on the same Wi-Fi (see
 // tools/report-server.py). Turned on by opening the game once with ?reportTo=https://<ip>:8443.
 const REPORT_KEY = 'sightReading.reportTo';
+const MAC_REPORT_URL = 'https://192.168.0.129:8443'; // the Mac on the home Wi-Fi
 {
   const url = new URLSearchParams(location.search).get('reportTo');
   if (url !== null) {
@@ -519,6 +526,20 @@ function sendReport(r, notes, rhythm, stars) {
     .then((res) => status(res.ok ? 'Report sent to the Mac ✓' : `Report not sent (${res.status})`))
     .catch(() => status('Report not sent: open the report server address once in Chrome and choose Proceed'));
 }
+
+// Settings: say whether the Mac's report server can be reached. Chrome only reaches it after
+// you've approved its homemade certificate once, so offer a link that opens it for that.
+function checkReportServer() {
+  const url = localStorage.getItem(REPORT_KEY);
+  const el = $('reportStatus');
+  if (!url) { el.textContent = ''; return; }
+  el.textContent = 'checking…';
+  fetch(url, { cache: 'no-store' }).then(
+    () => { el.textContent = '· connected ✓'; },
+    () => { el.innerHTML = `· not connected: <a href="${url}" target="_blank">tap here</a>, then Advanced → Proceed, and come back`; },
+  );
+}
+addEventListener('focus', () => { if (!$('menu').classList.contains('hidden')) checkReportServer(); });
 
 function renderTiming(r) {
   const t = r?.timing || [];
