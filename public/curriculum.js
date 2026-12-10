@@ -14,6 +14,8 @@ export const KEYS = {
   Bb: { name: 'B♭ major', tonic: 'B', count: -2 },
   A: { name: 'A major', tonic: 'A', count: 3 },
   Eb: { name: 'E♭ major', tonic: 'E', count: -3 },
+  E: { name: 'E major', tonic: 'E', count: 4 },
+  Ab: { name: 'A♭ major', tonic: 'A', count: -4 },
 };
 const SHARP_ORDER = ['F', 'C', 'G', 'D', 'A', 'E', 'B'];
 const FLAT_ORDER = ['B', 'E', 'A', 'D', 'G', 'C', 'F'];
@@ -27,14 +29,17 @@ export function keyAccidentals(key) {
   return acc;
 }
 
-// Rhythm patterns for one 4/4 bar. q quarter, h half, w whole, e eighth (always in beamed pairs: ee),
-// dh dotted half, dq dotted quarter, r quarter rest, hr half rest.
+// Rhythm patterns for one 4/4 bar. q quarter, h half, w whole, e eighth (ee: a beamed pair),
+// ssss four beamed sixteenths, dh dotted half, dq dotted quarter, r quarter rest, hr half rest.
 export const RHYTHMS = {
   quarters: ['q q q q'],
   halves: ['h q q', 'q q h', 'h h', 'q h q'],
   rests: ['q q q r', 'q r q q', 'h q r', 'q q r q', 'h hr'],
   eighths: ['ee q q q', 'q ee q q', 'q q ee q', 'ee ee q q', 'q q ee ee', 'ee q h', 'h ee q'],
-  dotted: ['dq e q q', 'dh q', 'q dq e q', 'dq e h', 'q dh'],
+  dottedHalf: ['dh q', 'q dh'],
+  dottedQuarter: ['dq e q q', 'q dq e q', 'dq e h', 'h dq e'],
+  syncopation: ['e q e q q', 'q e q e q', 'e q e h', 'q q e q e'],
+  sixteenths: ['ssss q q q', 'q ssss q q', 'q q ssss q', 'h ssss q', 'ssss ssss h', 'q ee ssss q'],
 };
 // Last bar of a line: the final note is held, so the phrase feels finished.
 export const CADENCES = {
@@ -43,68 +48,135 @@ export const CADENCES = {
   dotted: ['dh q'],
 };
 
-// Hand-written start of each path. Ranges are scale degrees from the tonic (0 = tonic, 4 = fifth note).
-// leap: biggest jump in steps. rhythm: pattern sets in use. tip: shown when the level starts.
-const STAGES = [
-  { range: [0, 2], leap: 1, rhythm: ['quarters'], bpm: 60, title: 'Three notes', tip: 'three' },
-  { range: [0, 3], leap: 1, rhythm: ['quarters'], bpm: 60, title: 'Four notes' },
-  { range: [0, 4], leap: 1, rhythm: ['quarters'], bpm: 65, title: 'Five-finger position', tip: 'five' },
-  { range: [0, 4], leap: 2, rhythm: ['quarters'], bpm: 65, title: 'Skips' },
-  { range: [0, 4], leap: 2, rhythm: ['quarters', 'halves'], bpm: 70, title: 'Half notes', tip: 'half' },
-  { range: [0, 4], leap: 3, rhythm: ['quarters', 'halves'], bpm: 70, title: 'Bigger skips' },
-  { range: [0, 4], leap: 2, rhythm: ['quarters', 'halves', 'rests'], bpm: 70, title: 'Rests', tip: 'rest' },
-  { range: [0, 5], leap: 2, rhythm: ['quarters', 'halves'], bpm: 70, title: 'Six notes', tip: 'move' },
-  { range: [0, 6], leap: 2, rhythm: ['quarters', 'halves'], bpm: 70, title: 'Seven notes' },
-  { range: [0, 7], leap: 2, rhythm: ['quarters', 'halves'], bpm: 70, title: 'Full octave' },
-  { range: [0, 7], leap: 4, rhythm: ['quarters', 'halves', 'rests'], bpm: 75, title: 'Octave with leaps' },
-  { range: [0, 4], leap: 2, rhythm: ['quarters', 'eighths'], bpm: 65, title: 'Eighth notes', tip: 'eighth' },
-  { range: [0, 7], leap: 2, rhythm: ['quarters', 'halves', 'eighths'], bpm: 70, title: 'Eighths across the octave' },
-  { range: [0, 7], leap: 3, rhythm: ['quarters', 'halves', 'dotted'], bpm: 70, title: 'Dotted rhythms', tip: 'dotted' },
-  { range: [-3, 7], leap: 3, rhythm: ['quarters', 'halves', 'eighths', 'rests'], bpm: 75, title: 'Below the tonic' },
-  { key: 'G', range: [0, 4], leap: 2, rhythm: ['quarters', 'halves'], bpm: 70, title: 'G major', tip: 'key' },
-  { key: 'G', range: [0, 7], leap: 3, rhythm: ['quarters', 'halves', 'eighths'], bpm: 70, title: 'G major octave' },
-  { key: 'F', range: [0, 4], leap: 2, rhythm: ['quarters', 'halves'], bpm: 70, title: 'F major', tip: 'key' },
-  { key: 'F', range: [0, 7], leap: 3, rhythm: ['quarters', 'halves', 'eighths', 'dotted'], bpm: 70, title: 'F major octave' },
-  { range: [-3, 9], leap: 5, rhythm: ['quarters', 'halves', 'eighths', 'dotted', 'rests'], bpm: 80, title: 'Wide range' },
-  { key: 'D', range: [0, 7], leap: 3, rhythm: ['quarters', 'halves', 'eighths'], bpm: 70, title: 'D major', tip: 'key' },
-  { key: 'Bb', range: [0, 7], leap: 3, rhythm: ['quarters', 'halves', 'eighths'], bpm: 70, title: 'B♭ major', tip: 'key' },
-  { key: 'A', range: [0, 7], leap: 3, rhythm: ['quarters', 'halves', 'eighths', 'dotted'], bpm: 70, title: 'A major', tip: 'key' },
-  { key: 'Eb', range: [0, 7], leap: 3, rhythm: ['quarters', 'halves', 'eighths', 'dotted'], bpm: 70, title: 'E♭ major', tip: 'key' },
+// How each level is built. Ranges are scale degrees from the tonic (0 = tonic, 4 = the fifth note).
+// leap: biggest jump in steps. rhythm: pattern sets in use. tip: shown on the level's intro card.
+const Q = ['quarters'];
+const QH = ['quarters', 'halves'];
+const BASIC = ['quarters', 'halves', 'eighths', 'rests'];
+const ALL = ['quarters', 'halves', 'rests', 'eighths', 'dottedHalf', 'dottedQuarter'];
+const lv = (range, leap, rhythm, bpm, title, tip) => ({ range, leap, rhythm, bpm, title, tip });
+
+// Part 1: the key of C, one new thing at a time.
+const C_LESSONS = [
+  lv([0, 2], 1, Q, 60, 'Three notes', 'three'),
+  lv([0, 3], 1, Q, 60, 'Four notes'),
+  lv([0, 4], 1, Q, 65, 'Five-finger position', 'five'),
+  lv([0, 4], 2, Q, 65, 'Skips', 'skip'),
+  lv([0, 4], 2, QH, 65, 'Half notes', 'half'),
+  lv([0, 4], 3, QH, 70, 'Bigger skips'),
+  lv([0, 4], 2, ['quarters', 'halves', 'rests'], 70, 'Rests', 'rest'),
+  lv([0, 4], 3, ['quarters', 'halves', 'rests'], 75, 'Five notes, all together'),
+  lv([0, 5], 2, QH, 70, 'Six notes', 'move'),
+  lv([0, 6], 2, QH, 70, 'Seven notes'),
+  lv([0, 7], 2, QH, 70, 'The whole octave', 'octave'),
+  lv([0, 7], 3, ['quarters', 'halves', 'rests'], 75, 'Octave with skips'),
+  lv([0, 7], 4, ['quarters', 'halves', 'rests'], 75, 'Octave with leaps'),
+  lv([0, 4], 2, ['quarters', 'eighths'], 65, 'Eighth notes', 'eighth'),
+  lv([0, 4], 2, ['quarters', 'halves', 'eighths'], 70, 'Eighths and halves'),
+  lv([0, 7], 2, ['quarters', 'halves', 'eighths'], 70, 'Eighths across the octave'),
+  lv([0, 4], 2, ['quarters', 'halves', 'dottedHalf'], 70, 'Dotted half notes', 'dottedHalf'),
+  lv([0, 4], 2, ['quarters', 'halves', 'dottedQuarter'], 65, 'Dotted quarter notes', 'dotted'),
+  lv([0, 7], 3, ALL, 70, 'All the rhythms'),
+  lv([-3, 4], 2, QH, 70, 'Below the tonic', 'below'),
+  lv([-3, 7], 3, BASIC, 75, 'Low to high'),
+  lv([-3, 7], 4, ALL, 75, 'C major review'),
 ];
-const ALL_RHYTHMS = ['quarters', 'halves', 'eighths', 'dotted', 'rests'];
-const CYCLE = ['C', 'G', 'F', 'D', 'Bb', 'A', 'Eb'];
+
+// Each new key starts again from five notes, then builds back up.
+const keyLessons = (key) => {
+  const name = KEYS[key].name;
+  return [
+    lv([0, 4], 1, QH, 65, `${name}: five notes`, 'key'),
+    lv([0, 4], 2, ['quarters', 'halves', 'eighths'], 70, `${name}: skips and eighths`),
+    lv([0, 7], 2, ['quarters', 'halves', 'rests'], 70, `${name}: the octave`),
+    lv([0, 7], 3, ALL, 75, `${name}: all the rhythms`),
+    lv([-3, 7], 4, ALL, 75, `${name}: low to high`),
+  ].map((st) => ({ ...st, key }));
+};
+
+// New skills, learned back in C, between the keys.
+const SIXTEENTHS = [
+  lv([0, 4], 2, ['quarters', 'sixteenths'], 60, 'Sixteenth notes', 'sixteenth'),
+  lv([0, 7], 2, ['quarters', 'halves', 'eighths', 'sixteenths'], 65, 'Sixteenth runs'),
+  lv([-3, 7], 3, [...ALL, 'sixteenths'], 70, 'Runs and rhythms'),
+];
+const RANGE = [
+  lv([4, 12], 3, ['quarters', 'halves', 'eighths'], 70, 'Up high', 'high'),
+  lv([-3, 11], 4, BASIC, 75, 'Big range'),
+  lv([0, 7], 7, QH, 70, 'Octave jumps', 'leaps'),
+];
+const SYNCOPATION = [
+  lv([0, 4], 2, ['quarters', 'eighths', 'syncopation'], 65, 'Off the beat', 'sync'),
+  lv([0, 7], 3, ['quarters', 'halves', 'eighths', 'syncopation'], 70, 'Syncopation across the octave'),
+  lv([-3, 7], 4, [...ALL, 'syncopation', 'sixteenths'], 80, 'Everything in C, faster'),
+];
+
+const MASTERY_KEYS = ['C', 'G', 'F', 'D', 'Bb', 'A', 'Eb', 'E', 'Ab'];
+const EVERYTHING = [...ALL, 'syncopation', 'sixteenths'];
+
+const STAGES = [
+  ...C_LESSONS,
+  ...keyLessons('G'), ...keyLessons('F'),
+  ...SIXTEENTHS,
+  ...keyLessons('D'), ...keyLessons('Bb'),
+  ...RANGE,
+  ...keyLessons('A'), ...keyLessons('Eb'),
+  ...SYNCOPATION,
+  ...keyLessons('E'), ...keyLessons('Ab'),
+];
 export const MAX_LEVEL = 100;
 
 const TIPS = {
-  three: 'Thumb on the first note, one finger per key. Play each note on a click.',
-  five: 'Five-finger position: one finger per key, thumb on the tonic. Your hand never has to move.',
-  half: 'A half note (open, with a stem) lasts two clicks. Play it, then hold through the next click.',
-  rest: 'A rest means silence: don\'t play on that click. Keep counting.',
-  move: 'More notes than fingers. The small numbers show one good fingering: watch for the thumb tucking under or a finger crossing over.',
-  eighth: 'Eighth notes come in pairs joined by a beam: two notes per click. Count "1-and-2-and", playing on each.',
-  dotted: 'A dot adds half the note\'s length. A dotted half lasts three clicks; a dotted quarter lasts one and a half, so its eighth lands on the "and".',
-  key: 'The key signature after the clef applies to every note with that letter, in every octave. Watch for the black keys.',
+  three: 'Put your thumb on the first note and keep one finger on each key. Play one note on each click, and keep going even if you miss one.',
+  five: 'Five-finger position: thumb on the tonic, one finger per key. Your hand never has to move, so keep your eyes on the music.',
+  skip: 'A skip jumps over one key: line to line, or space to space, on the staff. Read the distance between notes instead of naming each one.',
+  half: 'A half note (open, with a stem) lasts two clicks. Play it, then keep holding the key through the next click. A green bar shows how long you held.',
+  rest: 'A rest is a beat of silence. Lift your hand, keep counting, and come back in on time.',
+  move: 'More notes than fingers. The small numbers show one good fingering: watch for the thumb tucking under, or a finger crossing over, so your hand moves without looking.',
+  octave: 'Eight notes, tonic to tonic. Crossing the thumb under (going up) and a finger over (coming down) is how you cover the octave smoothly.',
+  eighth: 'Eighth notes come in pairs joined by a beam: two notes per click. Count "1 + 2 +" and play on both the number and the "+".',
+  dottedHalf: 'A dot adds half the length. A dotted half note lasts three clicks: play on 1 and hold through 2 and 3.',
+  dotted: 'A dotted quarter lasts one and a half clicks, so the eighth note after it lands on the "+". Count it out: "1 + 2 +", playing on 1 and the "+" of 2.',
+  below: 'Now the melody can dip below the tonic. Start with your hand a little lower than usual, so there\'s room on both sides.',
+  key: '',
+  sixteenth: 'Sixteenth notes have two beams: four notes per click. They usually move in a run of steps, so let your fingers roll evenly. Count "1 e + a".',
+  high: 'These notes sit high on the staff and above it. Count ledger lines up from the top line, and look for landmarks: the top line of the treble staff is F, of the bass staff is A.',
+  leaps: 'Jumps of an octave or more. Look ahead to the next note and move your whole hand early, so you land on time.',
+  sync: 'Syncopation: a note that starts on the "+" and holds across the beat. Keep counting "1 + 2 +" and feel where the beat is, even when you don\'t play on it.',
 };
+
+// What a new key means for your fingers.
+function keyTip(key) {
+  const k = KEYS[key];
+  const order = (k.count > 0 ? SHARP_ORDER : FLAT_ORDER).slice(0, Math.abs(k.count));
+  const sign = k.count > 0 ? '♯' : '♭';
+  const names = order.map((l) => l + sign);
+  const list = names.join(', ').replace(/, ([^,]*)$/, ' and $1');
+  return `${k.name} has ${list} in the key signature, right after the clef. Every ${order.join(', every ').replace(/, every ([^,]*)$/, ' and every $1')} you see is played as ${list}, in every octave. ` +
+    `We're back to five notes, starting on ${k.name.split(' ')[0]}, so you can get used to the new key before it gets harder.`;
+}
 
 // The settings of level n, before they're turned into notes.
 function stageFor(n) {
-  let st;
-  if (n <= STAGES.length) st = { key: 'C', ...STAGES[n - 1] };
-  else {
-    const k = n - STAGES.length - 1;
-    st = {
-      key: CYCLE[k % CYCLE.length],
-      range: [-3, 9],
-      leap: 5,
-      rhythm: ALL_RHYTHMS,
-      bpm: Math.min(120, 80 + Math.floor(k / CYCLE.length) * 5),
-    };
-    st.title = `${KEYS[st.key].name}: everything so far`;
-  }
-  return st;
+  if (n <= STAGES.length) return { key: 'C', ...STAGES[n - 1] };
+  // After the lessons: every key with everything, a little faster each time around.
+  const k = n - STAGES.length - 1;
+  const round = Math.floor(k / MASTERY_KEYS.length);
+  const key = MASTERY_KEYS[k % MASTERY_KEYS.length];
+  return {
+    key,
+    range: round % 2 ? [-5, 10] : [-3, 9],
+    leap: round % 2 ? 7 : 5,
+    rhythm: EVERYTHING,
+    bpm: Math.min(120, 80 + round * 5),
+    title: `${KEYS[key].name}: ${round % 2 ? 'wide and fast' : 'everything'}`,
+  };
 }
 
-const RHYTHM_NAMES = { quarters: 'quarter notes', halves: 'half notes', rests: 'rests', eighths: 'eighth notes', dotted: 'dotted rhythms' };
+const RHYTHM_NAMES = {
+  quarters: 'quarter notes', halves: 'half notes', rests: 'rests', eighths: 'eighth notes',
+  dottedHalf: 'dotted half notes', dottedQuarter: 'dotted quarter notes', syncopation: 'syncopation', sixteenths: 'sixteenth notes',
+};
 const ACC_SIGN = { 1: '♯', '-1': '♭', 0: '' };
 
 // One line saying what level n adds to the level before it.
@@ -125,6 +197,9 @@ function whatsNew(n, st, tonicStep) {
     seen.leap = Math.max(seen.leap, p.leap);
     seen.bpm = Math.max(seen.bpm, p.bpm);
     if (p.key === st.key) {
+      (seen.keyRhythms ??= new Set());
+      p.rhythm.forEach((r) => seen.keyRhythms.add(r));
+      seen.keyLeap = Math.max(seen.keyLeap ?? 0, p.leap);
       seen.lo = Math.min(seen.lo, p.range[0]);
       seen.hi = Math.max(seen.hi, p.range[1]);
     }
@@ -146,6 +221,13 @@ function whatsNew(n, st, tonicStep) {
   if (added.length) news.push(`New: ${added.join(', ')}`);
   if (st.leap > seen.leap) news.push('Bigger jumps');
   if (!news.length && st.bpm > seen.bpm) news.push('Faster');
+  // Nothing new overall: say what's new in this key.
+  const inKey = KEYS[st.key].name;
+  if (!news.length && seen.keyRhythms) {
+    const fresh = st.rhythm.filter((r) => !seen.keyRhythms.has(r)).map((r) => RHYTHM_NAMES[r]);
+    if (fresh.length) news.push(`Now with ${fresh.join(', ').replace(/, ([^,]*)$/, ' and $1')} in ${inKey}`);
+    if (st.leap > seen.keyLeap) news.push(fresh.length ? 'bigger jumps' : `Bigger jumps in ${inKey}`);
+  }
   if (!news.length) {
     const was = stageFor(n - 1);
     if (st.key !== was.key) news.push(`Back to ${KEYS[st.key].name}`);
@@ -163,7 +245,7 @@ export function levelFor(path, n) {
   // Right hand: tonic in octave 4. Left hand: tonic between C3 and F3, or G2 to B2, so it sits on the bass staff.
   const lowLetter = ['G', 'A', 'B'].includes(k.tonic);
   const tonicStep = stepOf(k.tonic + (left ? (lowLetter ? '2' : '3') : '4'));
-  const cadence = st.rhythm.includes('dotted') ? [...CADENCES.halves, ...CADENCES.dotted]
+  const cadence = st.rhythm.includes('dottedHalf') ? [...CADENCES.halves, ...CADENCES.dotted]
     : st.rhythm.includes('halves') ? CADENCES.halves : CADENCES.quarters;
   const span = st.range[1] - st.range[0];
   return {
@@ -182,7 +264,7 @@ export function levelFor(path, n) {
     bpm: st.bpm,
     title: st.title,
     desc: whatsNew(n, st, tonicStep),
-    tip: st.tip ? TIPS[st.tip] : span > 4 ? TIPS.move : null,
+    tip: st.tip === 'key' ? keyTip(st.key) : st.tip ? TIPS[st.tip] : null,
     // A five-note range is played in one fixed position: thumb (right) or pinky (left) on the lowest note.
     fixedHand: span <= 4 ? { lo: tonicStep + st.range[0], side: path } : null,
   };

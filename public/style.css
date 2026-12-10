@@ -107,14 +107,22 @@ button.ghost { background: none; border: none; padding: 12px 16px; color: var(--
 .feedback.warn { color: #e58b00; }
 .shake { animation: shake .3s; }
 @keyframes shake { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
-.tip { margin: 12px 20px 0; padding: 10px 14px; background: var(--blue-tint); border-radius: 12px; font-size: 15px; color: #1a6d96; }
 
-/* Beat dots: four small dots, the current beat lit */
-.beats { display: flex; justify-content: center; gap: 10px; margin-bottom: 4px; }
-.beats span { width: 12px; height: 12px; border-radius: 50%; background: var(--line); transition: transform .08s; }
-.beats span.on { background: var(--blue-line); }
-.beats span:first-child.on { background: var(--blue); }
-.beats span.flash { transform: scale(1.4); }
+/* Counting: 1 + 2 + 3 + 4 +, the current part of the beat lit */
+.count { display: flex; justify-content: center; gap: 4px; margin-bottom: 4px; font-weight: 900; font-size: 22px; }
+.count span { width: 30px; text-align: center; color: #c4c4c4; border-radius: 8px; transition: color .05s; }
+.count span:nth-child(even) { font-size: 18px; line-height: 30px; }
+.count span.on { color: #fff; background: var(--blue); }
+.count span:first-child.on { background: var(--blue-edge); }
+
+/* Level intro */
+#intro { align-items: center; justify-content: center; }
+.introCard { border: 2px solid var(--line); border-radius: 20px; padding: 28px 32px; max-width: 520px; width: 90%; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.introCard h2 { margin: 8px 0 0; font-size: 30px; font-weight: 900; }
+.introNew { margin: 0; font-size: 18px; color: var(--green-edge); }
+.introTip { margin: 10px 0 0; font-size: 18px; line-height: 1.45; font-weight: 600; }
+.introFacts { margin: 10px 0 14px; font-size: 14px; color: var(--muted); }
+.introCard .buttons { width: 100%; }
 
 /* On-screen keyboard */
 .keyboard { position: relative; height: 26vh; min-height: 140px; margin: 12px 8px 16px; display: flex; }
@@ -139,3 +147,10 @@ button.ghost { background: none; border: none; padding: 12px 16px; color: var(--
 .resultStats b { display: block; font-size: 40px; font-weight: 900; color: var(--blue); }
 .resultStats span { font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
 .buttons { display: flex; flex-direction: column; gap: 10px; }
+
+/* Progress chart */
+.progressHead { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+.progressHead span { font-size: 14px; color: var(--muted); }
+#progressChart { width: 100%; height: auto; display: block; }
+#progressChart .axis { font: 700 11px Nunito, system-ui, sans-serif; fill: #999; }
+#progressChart .pLabel { font: 900 14px Nunito, system-ui, sans-serif; fill: var(--text); }

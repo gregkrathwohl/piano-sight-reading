@@ -29,6 +29,11 @@
       </div>
     </div>
 
+    <div id="progressCard" class="card progressCard hidden">
+      <div class="progressHead"><b>Your progress</b><span id="progressNote"></span></div>
+      <svg id="progressChart" xmlns="http://www.w3.org/2000/svg"></svg>
+    </div>
+
     <div id="notesMenu">
       <p id="modeHelp" class="sub"></p>
       <div id="levels" class="levels"></div>
@@ -43,7 +48,7 @@
       <summary>⚙️ Settings</summary>
       <div class="row" id="clickRow"><span class="label">Metronome</span><div id="clicks" class="seg small"></div></div>
       <div class="row" id="layoutRow"><span class="label">Music</span><div id="layouts" class="seg small"></div></div>
-      <div class="row" id="dotsRow"><span class="label">Beat dots</span><div id="dots" class="seg small"></div></div>
+      <div class="row" id="dotsRow"><span class="label">Counting (1 + 2 + …)</span><div id="dots" class="seg small"></div></div>
       <div class="row"><span class="label">Finger numbers</span><div id="fingers" class="seg small"></div></div>
       <p class="foot"><a href="test.html">Piano connection test</a></p>
     </details>
@@ -61,11 +66,25 @@
     </div>
   </header>
   <div class="bar"><div id="bar"></div></div>
-  <div id="tip" class="tip hidden"></div>
   <div class="staffWrap"><svg id="staff" xmlns="http://www.w3.org/2000/svg"></svg></div>
-  <div id="beats" class="beats hidden"><span></span><span></span><span></span><span></span></div>
+  <div id="beats" class="count hidden"><span>1</span><span>+</span><span>2</span><span>+</span><span>3</span><span>+</span><span>4</span><span>+</span></div>
   <div id="feedback" class="feedback">&nbsp;</div>
   <div id="keyboard" class="keyboard"></div>
+</section>
+
+<!-- Before a level: what it's about -->
+<section id="intro" class="screen hidden">
+  <div class="introCard">
+    <span id="introNum" class="lvNum"></span>
+    <h2 id="introTitle"></h2>
+    <p id="introNew" class="introNew"></p>
+    <p id="introTip" class="introTip"></p>
+    <p id="introFacts" class="introFacts"></p>
+    <div class="buttons">
+      <button id="introStart" class="btn green big">Start</button>
+      <button id="introBack" class="ghost">Back</button>
+    </div>
+  </div>
 </section>
 
 <!-- Round results -->

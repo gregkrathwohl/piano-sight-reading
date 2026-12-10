@@ -69,6 +69,7 @@ progress.read.path ??= 'right';
 progress.paths ??= { right: {}, left: {} }; // stars by level number
 progress.read.pick ??= {}; // level chosen in the dropdown, by path
 progress.read.speed ??= 'normal';
+progress.history ??= []; // read-ahead rounds: { t, path, n, notes, rhythm, stars }
 progress.fingers ??= true;
 const saveProgress = () => localStorage.setItem(STORE_KEY, JSON.stringify(progress));
 
@@ -238,8 +239,13 @@ function finishRead(r) {
   let stars = 0;
   if (r.total >= 16) {
     if (notes >= 70) stars = 1;
-    if (notes >= 85) stars = 2;
-    if (notes >= 95 && rhythm >= 85) stars = 3;
+    if (notes >= 85 && rhythm >= 65) stars = 2;
+    if (notes >= 95 && rhythm >= 90) stars = 3;
+  }
+  if (r.total >= 16) {
+    progress.history.push({ t: Date.now(), path: game.level.path, n: game.index, notes, rhythm, stars });
+    if (progress.history.length > 1000) progress.history.splice(0, progress.history.length - 1000);
+    saveProgress();
   }
   showResults({
     stars,
@@ -256,7 +262,8 @@ function finishRead(r) {
 
 // ---------- Rounds ----------
 // index: level index for note-by-note, level number (from 1) for read ahead.
-function startLevel(mode, index) {
+// Shows the level's intro card first, unless skipIntro (Play again).
+function startLevel(mode, index, skipIntro = false) {
   let level = MODES[mode].levels?.[index];
   if (mode === 'read') {
     const base = levelFor(progress.read.path, index);
@@ -270,8 +277,24 @@ function startLevel(mode, index) {
     : `${index + 1}. ${level.title}`;
   $('feedback').innerHTML = '&nbsp;';
   $('feedback').className = 'feedback';
-  $('tip').textContent = level.tip || '';
-  $('tip').classList.toggle('hidden', !level.tip);
+  if (!skipIntro) {
+    $('introNum').textContent = mode === 'read' ? `${level.path === 'left' ? 'Bass' : 'Treble'} · Level ${index}` : `Level ${index + 1}`;
+    $('introTitle').textContent = level.title;
+    $('introNew').textContent = level.desc;
+    $('introTip').textContent = level.tip || '';
+    $('introTip').classList.toggle('hidden', !level.tip);
+    const len = game.length === Infinity ? 'Endless' : mode === 'read' ? `${game.length} bars` : `${game.length} notes`;
+    $('introFacts').textContent = mode === 'read' ? `${level.keyName} · ${level.bpm} beats a minute · ${len}` : len;
+    $('introStart').onclick = () => beginRound();
+    show('intro');
+    return;
+  }
+  beginRound();
+}
+
+function beginRound() {
+  const { mode, level } = game;
+  $('streak').textContent = ''; // only note-by-note keeps a streak
   // The keyboard takes note names; read-ahead levels give white-key steps.
   const kb = mode === 'read' ? { clef: level.clef, lo: stepName(level.lo - 1), hi: stepName(level.hi + 1) } : level;
   buildKeyboard(kb, onKey, onKeyUp);
@@ -335,6 +358,7 @@ function renderMenu() {
 
   picker('modes', ['read', 'notes'], mode, (k) => MODES[k].name, (k) => { progress.mode = k; });
   $('readMenu').classList.toggle('hidden', !read);
+  if (!read) $('progressCard').classList.add('hidden');
   $('notesMenu').classList.toggle('hidden', read);
   for (const id of ['speedRow', 'clickRow', 'layoutRow', 'dotsRow']) $(id).classList.toggle('hidden', !read);
 
@@ -372,6 +396,8 @@ function renderPath() {
   $('lvDesc').textContent = lv.desc;
   $('play').onclick = () => startLevel('read', n);
 
+  renderProgress(path);
+
   const sel = $('lvSelect');
   sel.innerHTML = '';
   for (let k = top; k >= 1; k--) {
@@ -382,6 +408,52 @@ function renderPath() {
     sel.appendChild(o);
   }
   sel.onchange = () => { progress.read.pick[path] = +sel.value; saveProgress(); renderMenu(); };
+}
+
+// A small line chart: the highest level reached on each day you practiced (last 14 practice days).
+function renderProgress(path) {
+  const rounds = progress.history.filter((h) => h.path === path);
+  $('progressCard').classList.toggle('hidden', rounds.length === 0);
+  if (!rounds.length) return;
+  const days = [];
+  let best = 0;
+  for (const h of rounds) {
+    best = Math.max(best, h.stars >= 2 ? Math.min(MAX_LEVEL, h.n + 1) : h.n);
+    const day = new Date(h.t).toDateString();
+    if (days.length && days[days.length - 1].day === day) days[days.length - 1].level = best;
+    else days.push({ day, t: h.t, level: best });
+  }
+  const shown = days.slice(-14);
+  const weekAgo = Date.now() - 7 * 864e5;
+  const week = rounds.filter((h) => h.t > weekAgo).length;
+  $('progressNote').textContent = `${week} ${week === 1 ? 'round' : 'rounds'} this week`;
+
+  const W = 480, H = 120, L = 30, R = 80, T = 14, B = 22;
+  const lo = Math.max(1, Math.min(...shown.map((d) => d.level)) - 2);
+  const hi = Math.max(lo + 4, Math.max(...shown.map((d) => d.level)));
+  const x = (i) => (shown.length === 1 ? L + (W - L - R) / 2 : L + (i * (W - L - R)) / (shown.length - 1));
+  const y = (v) => T + ((hi - v) * (H - T - B)) / (hi - lo);
+  const fmt = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  let svg = '';
+  for (const v of [lo, Math.round((lo + hi) / 2), hi]) {
+    svg += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#eee" stroke-width="1"/>` +
+      `<text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" class="axis">${v}</text>`;
+  }
+  svg += `<text x="${x(0)}" y="${H - 4}" text-anchor="${shown.length === 1 ? 'middle' : 'start'}" class="axis">${fmt(shown[0].t)}</text>`;
+  if (shown.length > 1) svg += `<text x="${x(shown.length - 1)}" y="${H - 4}" text-anchor="end" class="axis">${fmt(shown[shown.length - 1].t)}</text>`;
+  if (shown.length > 1) {
+    svg += `<polyline points="${shown.map((d, i) => `${x(i)},${y(d.level)}`).join(' ')}" fill="none" stroke="#58a700" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  }
+  shown.forEach((d, i) => {
+    svg += `<g class="pt"><circle cx="${x(i)}" cy="${y(d.level)}" r="12" fill="transparent"/>` +
+      `<circle cx="${x(i)}" cy="${y(d.level)}" r="5" fill="#58cc02" stroke="#fff" stroke-width="2"/>` +
+      `<title>${fmt(d.t)}: level ${d.level}</title></g>`;
+  });
+  const last = shown[shown.length - 1];
+  svg += `<text x="${x(shown.length - 1) + 10}" y="${y(last.level) + 5}" class="pLabel">Level ${last.level}</text>`;
+  const chart = $('progressChart');
+  chart.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  chart.innerHTML = svg;
 }
 
 function renderNoteLevels(m) {
@@ -413,7 +485,8 @@ $('quit').addEventListener('click', () => {
   }
 });
 $('toMenu').addEventListener('click', renderMenu);
-$('again').addEventListener('click', () => startLevel(game.mode, game.index));
+$('again').addEventListener('click', () => startLevel(game.mode, game.index, true));
+$('introBack').addEventListener('click', renderMenu);
 $('next').addEventListener('click', () => startLevel(game.mode, game.index + 1));
 
 // ---------- Piano ----------

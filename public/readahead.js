@@ -27,12 +27,12 @@ const LOOK_AHEAD = 10; // beats of music kept drawn ahead of the playhead
 const PAGE_W = 840;
 
 const COUNT_IN = 4; // clicks before the first note
-const COLORS = { hit: '#1d7a3a', loose: '#1d7a3a', short: '#e58b00', wrong: '#b3261e', miss: '#b3261e' };
+const COLORS = { hit: '#1d7a3a', loose: '#1d7a3a', late: '#e58b00', short: '#e58b00', wrong: '#b3261e', miss: '#b3261e' };
 
 // Rhythm grading. A right note inside the window always counts (and turns green), but the
 // Rhythm score is based on how far off the beat it was, and on how long the key was held.
-const GRACE_MS = 20; // this close to the beat is perfect
-const ZERO_MS = 300; // this far off scores nothing for timing
+const GRACE_MS = 15; // this close to the beat is perfect
+const ZERO_MS = 250; // this far off scores nothing for timing
 const timingScore = (errMs) => Math.max(0, Math.min(1, 1 - (Math.abs(errMs) - GRACE_MS) / (ZERO_MS - GRACE_MS)));
 // Held long enough: most of the note's length (a little gap before the next note is fine).
 const fullHold = (dur) => dur - Math.min(0.4, dur * 0.3);
@@ -161,7 +161,7 @@ function composeLine(L) {
     // A press belongs to a note if it's within half the gap to its neighbors (at most half a beat).
     const gap = Math.min(i > 0 ? e.beat - notes[i - 1].beat : 1, i < notes.length - 1 ? notes[i + 1].beat - e.beat : 1);
     e.window = Math.min(0.5, gap / 2);
-    e.onTime = e.window >= 0.5 ? 0.2 : 0.12;
+    e.onTime = Math.min(0.2, e.window * 0.6); // only for the "Early"/"Late" message
   });
   if (notes.length) run.lastFinger = { step: notes[notes.length - 1].note.step, finger: fingers[fingers.length - 1] };
   run.notes.push(...notes);
@@ -173,17 +173,19 @@ function composeLine(L) {
 function drawEvents(events, xOf) {
   const clef = run.level.clef;
   const els = [];
-  // Beamed eighth pairs share a stem direction and tip.
-  const pairs = new Map();
-  for (const e of events) if (e.beam) (pairs.get(e.beam) || pairs.set(e.beam, []).get(e.beam)).push(e);
+  // Beamed groups (eighth pairs, sixteenth fours) share a stem direction and tip.
+  const groups = new Map();
+  for (const e of events) if (e.beam) (groups.get(e.beam) || groups.set(e.beam, []).get(e.beam)).push(e);
   const beamOf = new Map();
-  for (const pair of pairs.values()) {
-    if (pair.length !== 2 || !pair[0].note || !pair[1].note) continue;
-    const ys = pair.map((e) => S.noteY(clef, e.note.step));
-    const up = (pair[0].note.step + pair[1].note.step) / 2 < middleStep();
-    const tip = up ? Math.min(...ys) - 36 : Math.max(...ys) + 36;
-    beamOf.set(pair[0], { up, tip, partner: pair[1], first: true });
-    beamOf.set(pair[1], { up, tip, first: false });
+  for (const group of groups.values()) {
+    if (group.length < 2 || group.some((e) => !e.note)) continue;
+    const steps = group.map((e) => e.note.step);
+    const ys = steps.map((st) => S.noteY(clef, st));
+    const up = steps.reduce((a, b) => a + b, 0) / steps.length < middleStep();
+    const len = group[0].dur < 0.5 ? 44 : 36; // room for a second beam
+    const tip = up ? Math.min(...ys) - len : Math.max(...ys) + len;
+    const levels = group[0].dur < 0.5 ? 2 : 1;
+    group.forEach((e, i) => beamOf.set(e, { up, tip, last: group[group.length - 1], first: i === 0, levels }));
   }
 
   for (const e of events) {
@@ -201,9 +203,9 @@ function drawEvents(events, xOf) {
       const shape = S.noteShape(x, y, up, e.dur, { stemTo: b?.tip ?? null, flag: !b, onLine });
       let html = S.ledgerLines(clef, step, x) + shape.html;
       if (b?.first) {
-        const x2 = xOf(b.partner);
+        const x2 = xOf(b.last);
         const sx = (xx) => (up ? xx + 6.8 : xx - 6.8);
-        html += S.beam(sx(x) - 0.8, sx(x2) + 0.8, b.tip, up);
+        for (let k = 0; k < b.levels; k++) html += S.beam(sx(x) - 0.8, sx(x2) + 0.8, b.tip, up, k);
       }
       if (run.fingers && e.finger) html += S.fingering(x, y, up, e.finger, shape.tip);
       g.innerHTML = html;
@@ -307,11 +309,10 @@ function showBeat(pos) {
   const onBeat = started && pos - Math.floor(pos) < 0.18;
   $('raHead').setAttribute('opacity', onBeat ? (beat === 0 ? 0.45 : 0.3) : 0.12);
   if (!run.dots) return;
-  const dots = $('beats').children;
-  for (let i = 0; i < 4; i++) {
-    dots[i].classList.toggle('on', started && i === beat);
-    dots[i].classList.toggle('flash', onBeat && i === beat);
-  }
+  // Counting "1 + 2 + 3 + 4 +": light the part of the beat we're in.
+  const half = ((Math.floor(pos * 2) % 8) + 8) % 8;
+  const spans = $('beats').children;
+  for (let i = 0; i < 8; i++) spans[i].classList.toggle('on', started && i === half);
 }
 
 function frame() {
@@ -355,7 +356,6 @@ function frame() {
   }
   const bar = Math.max(1, Math.floor(Math.max(0, pos) / 4) + 1);
   $('progress').textContent = run.bars === Infinity ? `Bar ${bar}` : `Bar ${Math.min(bar, run.bars)} / ${run.bars}`;
-  $('streak').textContent = `✓ ${run.hits}`;
   if (run.bars !== Infinity) $('bar').style.width = `${Math.min(100, (Math.max(0, pos) / run.totalBeats) * 100)}%`;
 
   if (pos > lastBeat + 1.2) {
@@ -370,7 +370,9 @@ function judge(n, result, offsetBeats = 0) {
   if (n.el) n.el.style.color = COLORS[result];
   run.judged++;
   const fb = $('feedback');
-  if (result === 'hit' || result === 'loose') {
+  if (result === 'late') {
+    run.hits++;
+  } else if (result === 'hit' || result === 'loose') {
     run.hits++;
     if (result === 'hit') run.onTime++;
     run.offsets.push(Math.abs(offsetBeats * run.spb));
@@ -439,30 +441,62 @@ export function readAheadNote(midi, timeMs) {
     if (!target || Math.abs(n.beat - pos) < Math.abs(target.beat - pos)) target = n;
   }
   const fb = $('feedback');
-  if (!target) {
-    // Nothing due right now: a second key, a note played twice, or a rest.
-    run.extra++;
-    flashKey(midi, 'wrong');
-    fb.className = 'feedback bad';
-    fb.textContent = `Extra note: ${midiName(midi)}`;
-    return;
-  }
-  if (midi === target.note.midi) {
+
+  if (target && midi === target.note.midi) {
     const off = pos - target.beat;
     flashKey(midi, 'right');
     target.pressBeat = pos;
+    target.claimed = true;
     target.errMs = off * run.spb;
     const before = run.held.get(midi); // a press with no release seen: it ends here
     if (before && before.releaseBeat == null) before.releaseBeat = pos;
     run.held.set(midi, target);
     run.scored.push(target);
     judge(target, Math.abs(off) <= target.onTime ? 'hit' : 'loose', off);
-  } else {
+    return;
+  }
+
+  // The right key for a note you were late for (a hesitation), or early for when nothing
+  // else is due: it still counts as the right note, and scores nothing for rhythm.
+  let near = null;
+  for (const n of run.notes) {
+    if (n.note.midi !== midi || n.claimed || Math.abs(n.beat - pos) > 1.25) continue;
+    const late = n.beat < pos && (n.result === 'miss' || (!n.result && pos > n.beat + n.window));
+    const early = !target && !n.result && n.beat > pos;
+    if (!late && !early) continue;
+    if (!near || Math.abs(n.beat - pos) < Math.abs(near.beat - pos)) near = n;
+  }
+  if (near) {
+    near.claimed = true;
+    if (near.result === 'miss') {
+      near.result = 'late';
+      run.hits++;
+      if (near.el) near.el.style.color = COLORS.late;
+    } else {
+      judge(near, 'late');
+    }
+    near.pressBeat = pos;
+    near.errMs = Infinity;
+    run.held.set(midi, near);
+    run.scored.push(near);
+    flashKey(midi, 'right');
+    fb.className = 'feedback warn';
+    fb.textContent = pos < near.beat ? 'Too early' : 'Too late';
+    return;
+  }
+
+  if (target) {
     flashKey(midi, 'wrong');
     judge(target, 'wrong');
     fb.className = 'feedback bad';
     fb.textContent = `That was ${midiName(midi)}, not ${noteLabel(target.note)}`;
+    return;
   }
+  // Nothing due right now: a second key, a note played twice, or a rest.
+  run.extra++;
+  flashKey(midi, 'wrong');
+  fb.className = 'feedback bad';
+  fb.textContent = `Extra note: ${midiName(midi)}`;
 }
 
 function finish() {

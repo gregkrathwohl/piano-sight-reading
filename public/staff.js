@@ -108,9 +108,9 @@ export function noteShape(x, y, up, dur, { stemTo = null, flag = true, onLine = 
   return { html, tip };
 }
 
-// The beam joining two eighth notes' stem tips.
-export function beam(x1, x2, tipY, up) {
-  const y = up ? tipY : tipY - 5;
+// The beam joining beamed notes' stem tips. level 1 is the second beam (sixteenths), just inside the first.
+export function beam(x1, x2, tipY, up, level = 0) {
+  const y = (up ? tipY : tipY - 5) + (up ? 8 : -8) * level;
   return `<rect x="${x1}" y="${y}" width="${x2 - x1}" height="5" fill="currentColor"/>`;
 }
 

@@ -27,6 +27,11 @@ function parseRhythm(pattern) {
       beam++;
       out.push({ t, dur: 0.5, rest: false, beam }, { t: t + 0.5, dur: 0.5, rest: false, beam });
       t += 1;
+    } else if (tok === 'ssss') {
+      // Four sixteenths under one double beam: played as a run of steps.
+      beam++;
+      for (let k = 0; k < 4; k++) out.push({ t: t + k * 0.25, dur: 0.25, rest: false, beam, run: k });
+      t += 1;
     } else {
       out.push({ t, dur: DUR[tok], rest: tok === 'r' || tok === 'hr', beam: 0 });
       t += DUR[tok];
@@ -52,6 +57,7 @@ export function lineComposer(level) {
   let lineNo = 0;
   let beamBase = 0;
   let played = 0; // notes played so far
+  let runDir = 1; // direction of the current sixteenth run
   const lastUsed = {}; // degree -> when it was last played (in notes)
 
   // Weighted choice of the next degree.
@@ -100,6 +106,17 @@ export function lineComposer(level) {
         for (let d = lo; d <= hi; d++) if (lastTarget.includes(mod7(d))) targets.push(d);
         targets.sort((a, b) => Math.abs(a - (prev ?? center)) - Math.abs(b - (prev ?? center)));
         return play(targets[0] ?? choose(chord, true, level.leap));
+      }
+      if (e.dur === 0.25 && e.run > 0) {
+        // A run: keep stepping the same way, turning around at the edge of the range.
+        let next = prev + runDir;
+        if (next < lo || next > hi) { runDir = -runDir; next = prev + runDir; }
+        return play(next);
+      }
+      if (e.dur === 0.25) {
+        const start = play(choose(chord, true, 2));
+        runDir = start + 3 > hi ? -1 : start - 3 < lo ? 1 : Math.random() < 0.5 ? 1 : -1;
+        return start;
       }
       const strong = e.t % 2 === 0 || e.dur >= 2;
       // Keep eighth notes close together: they go by fast.
