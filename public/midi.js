@@ -24,7 +24,12 @@ export async function initMIDI(onNote, onStatus, onRelease = () => {}) {
       input.onmidimessage = (e) => {
         const [status, note, velocity] = e.data;
         const type = status & 0xf0;
-        const t = e.timeStamp || performance.now();
+        // Trust the event's own timestamp only if it's on our clock: a little in the past.
+        // Some devices stamp MIDI on another clock, which would make every press look early.
+        const now = performance.now();
+        const lag = now - e.timeStamp;
+        const t = e.timeStamp > 0 && lag >= -1 && lag < 40 ? e.timeStamp : now;
+        if (type === 0x90 && velocity > 0) recordLag(lag, t === now);
         if (type === 0x90 && velocity > 0) onNote(note, velocity, t);
         else if (type === 0x80 || type === 0x90) onRelease(note, t); // note-off, or note-on with velocity 0
       };
@@ -35,6 +40,24 @@ export async function initMIDI(onNote, onStatus, onRelease = () => {}) {
 
   access.onstatechange = attach;
   attach();
+}
+
+// How the piano's timestamps compare with our clock, for the timing report.
+const lags = [];
+let ignored = 0;
+function recordLag(lag, wasIgnored) {
+  lags.push(Math.round(lag));
+  if (lags.length > 200) lags.shift();
+  if (wasIgnored) ignored++;
+}
+export function midiTimingStats() {
+  if (!lags.length) return null;
+  const sorted = [...lags].sort((a, b) => a - b);
+  return { medianLagMs: sorted[sorted.length >> 1], minLagMs: sorted[0], maxLagMs: sorted[sorted.length - 1], ignored, presses: lags.length };
+}
+export function resetMidiTimingStats() {
+  lags.length = 0;
+  ignored = 0;
 }
 
 export const hasOutput = () => !!access && access.outputs.size > 0;

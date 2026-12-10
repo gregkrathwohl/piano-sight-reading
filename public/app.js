@@ -239,16 +239,17 @@ function startRead() {
 // against you like missed ones. Rhythm: how close to the beat the right notes were,
 // and whether they were held for their full length (worked out in readahead.js).
 function finishRead(r) {
+  game.lastRun = r;
   const notes = r.total ? Math.round((100 * r.hits) / (r.total + r.extra)) : 0;
   const rhythm = r.rhythm;
   // Stars need at least 4 bars, so quitting early can't earn them.
   let stars = 0;
-  if (r.total >= 16) {
+  if (r.beats >= 16 && r.total >= 4) {
     if (notes >= 70) stars = 1;
     if (notes >= 85 && rhythm >= 65) stars = 2;
     if (notes >= 95 && rhythm >= 90) stars = 3;
   }
-  if (r.total >= 16) {
+  if (r.beats >= 16 && r.total >= 4) {
     progress.history.push({ t: Date.now(), path: game.level.path, n: game.index, notes, rhythm, stars, test: game.test || undefined });
     if (game.test && stars > (progress.tests[game.level.path][game.index] || 0)) progress.tests[game.level.path][game.index] = stars;
     if (progress.history.length > 1000) progress.history.splice(0, progress.history.length - 1000);
@@ -257,7 +258,7 @@ function finishRead(r) {
   showResults({
     stars,
     title:
-      r.total < 16 ? 'Too short to score' :
+      !(r.beats >= 16 && r.total >= 4) ? 'Too short to score' :
       game.test ? (stars ? `${MEDALS[stars]} ${MEDAL_NAMES[stars]} medal!` : 'No medal yet') :
       notes === 100 && rhythm === 100 ? 'Perfect!' :
       stars === 3 ? 'Excellent!' : stars === 2 ? 'Level passed!' : stars === 1 ? 'Getting there' : 'Keep practicing',
@@ -334,6 +335,7 @@ function showResults({ stars, title, stats, note = '' }) {
   $('stars').textContent = game.test ? MEDALS[stars] || '–' : starText(stars);
   $('resultTitle').textContent = title;
   $('resultNote').textContent = note;
+  renderTiming(game.mode === 'read' ? game.lastRun : null);
   $('resultStats').innerHTML = stats.map(([v, label]) => `<div><b>${v}</b><span>${label}</span></div>`).join('');
   const canNext = game.mode === 'read'
     ? game.index < MAX_LEVEL && pathUnlocked(game.level.path, game.index + 1)
@@ -479,6 +481,52 @@ function renderSyllabus() {
   show('syllabus');
   $('sylHere')?.scrollIntoView({ block: 'center' });
 
+}
+
+// After a round: each right note as a dot, above the line if late, below if early,
+// across the round from left to right. The green band is what counts as on the beat (±90 ms).
+// Under it, a report with the numbers, to help tell a steady delay from unsteady playing.
+function renderTiming(r) {
+  const t = r?.timing || [];
+  $('timingCard').classList.toggle('hidden', t.length < 4);
+  if (t.length < 4) return;
+  const W = 480, H = 130, L = 44, R = 8, mid = H / 2, MAX = 250;
+  const last = Math.max(...t.map((d) => d.beat), 1);
+  const y = (ms) => mid + (Math.max(-MAX, Math.min(MAX, ms)) / MAX) * (mid - 8);
+  const band = y(90) - mid;
+  let svg = `<rect x="${L}" y="${mid - band}" width="${W - L - R}" height="${2 * band}" fill="#58cc02" opacity=".12"/>` +
+    `<line x1="${L}" x2="${W - R}" y1="${mid}" y2="${mid}" stroke="#bbb"/>` +
+    `<text x="${L - 6}" y="16" text-anchor="end" class="axis">late</text>` +
+    `<text x="${L - 6}" y="${mid + 4}" text-anchor="end" class="axis">0</text>` +
+    `<text x="${L - 6}" y="${H - 8}" text-anchor="end" class="axis">early</text>`;
+  for (const d of t) {
+    const x = L + (d.beat / last) * (W - L - R);
+    svg += `<circle cx="${x.toFixed(1)}" cy="${y(d.errMs).toFixed(1)}" r="4" fill="${Math.abs(d.errMs) <= 90 ? '#58cc02' : '#e07b00'}"><title>${d.errMs > 0 ? '+' : ''}${d.errMs} ms</title></circle>`;
+  }
+  $('timingChart').innerHTML = svg;
+
+  const errs = t.map((d) => d.errMs);
+  const mean = errs.reduce((a, b) => a + b, 0) / errs.length;
+  const sd = Math.sqrt(errs.reduce((a, b) => a + (b - mean) ** 2, 0) / errs.length);
+  const half = (part) => { const p = part.map((d) => d.errMs); return Math.round(p.reduce((a, b) => a + b, 0) / p.length); };
+  const h = Math.floor(t.length / 2);
+  const m = r.midi;
+  const lines = [
+    `Average: ${Math.round(mean)} ms (${mean < 0 ? 'early' : 'late'})   Spread: ±${Math.round(sd)} ms`,
+    `First half: ${half(t.slice(0, h))} ms   Second half: ${half(t.slice(h))} ms`,
+    `Tempo ${r.bpm} · click: ${r.clickMode}`,
+    m ? `Piano timestamps: ${m.medianLagMs} ms behind (range ${m.minLagMs} to ${m.maxLagMs}), ignored ${m.ignored} of ${m.presses}` : 'Piano timestamps: none (on-screen keys)',
+    `Notes (ms): ${errs.join(' ')}`,
+  ];
+  $('timingText').textContent = lines.join('\n');
+  $('copyReport').onclick = () => {
+    const text = `${lines.join('\n')}\n${navigator.userAgent}`;
+    navigator.clipboard?.writeText(text).then(
+      () => { $('copyReport').textContent = 'Copied'; },
+      () => { $('copyReport').textContent = 'Could not copy'; },
+    );
+  };
+  $('copyReport').textContent = 'Copy report';
 }
 
 // A small line chart: the highest level reached on each day you practiced (last 14 practice days).

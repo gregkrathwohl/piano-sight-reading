@@ -11,7 +11,7 @@ import { noteLabel } from './notes.js?v=dev';
 import { lineComposer } from './compose.js?v=dev';
 import { fingerLine } from './fingering.js?v=dev';
 import { KEYS } from './curriculum.js?v=dev';
-import { midiName, pianoClick, hasOutput, prepareClick } from './midi.js?v=dev';
+import { midiName, pianoClick, hasOutput, prepareClick, midiTimingStats, resetMidiTimingStats } from './midi.js?v=dev';
 
 const LINE = 16; // beats per line: 4 bars of 4/4
 const BAR_PAD = 0.3; // space inside each bar line, in beats
@@ -25,9 +25,9 @@ const LOOK_AHEAD = 10; // beats of music kept drawn ahead of the playhead
 
 // Page layout
 const PAGE_W = 840;
-// Page layout: where each line's staff ends, and how far past a bar line the bar's first
-// note sits. The cursor runs the same distance past the final bar line before the next
-// line starts, so every bar takes the same time from bar line to bar line.
+// Page layout: time runs evenly across the line, so the cursor moves at one steady speed
+// and every bar is the same width. Each bar line sits PAGE_PAD before its downbeat (so the
+// bar's first note isn't on top of it); STAFF_END is the final bar line.
 const PAGE_PAD = 18;
 const STAFF_END = PAGE_W - 10 - PAGE_PAD;
 
@@ -67,6 +67,7 @@ let run = null;
 export function startReadAhead(level, opts) {
   const { bars, onFinish, clickMode = 'tablet', fingers = true, layout = 'page', dots = true, test = false } = opts;
   stopReadAhead();
+  resetMidiTimingStats();
   audioCtx(); // unlock sound inside the tap that started the round
   const spb = 60000 / level.bpm;
   const clef = level.clef;
@@ -76,7 +77,6 @@ export function startReadAhead(level, opts) {
   const pageLeft = sigX + Math.abs(keyCount) * 10 + 14;
   run = {
     level, bars, spb, onFinish, clickMode, fingers: fingers && !test, layout, dots, test, vh, keyCount, sigX, pageLeft,
-    pageBarW: (STAFF_END - pageLeft) / 4,
     totalBeats: bars * 4,
     nextLine: lineComposer(level),
     side: clef === 'bass' ? 'left' : 'right',
@@ -86,6 +86,7 @@ export function startReadAhead(level, opts) {
     notes: [], // notes to grade: { beat, dur, note, finger, el, result, window, onTime }
     startMs: performance.now() + 800 + COUNT_IN * spb,
     lastClick: -COUNT_IN - 1,
+    timing: [], // each right note: { beat, errMs } (negative = early)
     hits: 0, onTime: 0, judged: 0, extra: 0,
     scored: [], // right notes, for the Rhythm score
     held: new Map(), // midi -> the right note it's still holding down
@@ -243,48 +244,25 @@ const barLine = (x) => {
   return `<line x1="${x}" x2="${x}" y1="${y1}" y2="${y2}" stroke="#333" stroke-width="1.4"/>`;
 };
 
-// Room each note gets on the page, like printed music: longer notes get more,
-// but not in proportion, so eighth notes aren't squeezed.
-const noteRoom = (dur) => 0.55 + 0.45 * dur;
+// Page layout: x of a beat within a line (0 to 16). Evenly spaced in time.
+const pageBeatW = () => (STAFF_END - run.pageLeft) / LINE;
+const pageX = (t) => run.pageLeft + PAGE_PAD + t * pageBeatW();
 
 // Page layout: draw line L on its system (lines alternate between the two).
-// Records the line's (beat, x) anchors so the cursor can follow the notes.
 function drawPageLine(L) {
   const sys = $('sys' + (L % 2));
   sys.innerHTML = '';
   const events = composeLine(L);
-  run.anchors = run.anchors || {};
   if (!events) return;
-  const barW = run.pageBarW;
-  const pad = PAGE_PAD;
-  for (let b = 0; b < 4; b++) {
-    const inBar = events.filter((e) => Math.floor((e.beat - L * LINE) / 4) === b);
-    const total = inBar.reduce((a, e) => a + noteRoom(e.dur), 0);
-    let used = 0;
-    for (const e of inBar) {
-      e.x = run.pageLeft + b * barW + pad + (used / total) * (barW - pad);
-      used += noteRoom(e.dur);
-    }
-  }
-  run.anchors[L] = [...events.map((e) => [e.beat - L * LINE, e.x]), [LINE, STAFF_END + PAGE_PAD]];
+  for (const e of events) e.x = pageX(e.beat - L * LINE);
   let bars = '';
-  for (let k = 1; k < 4; k++) bars += barLine(run.pageLeft + k * barW);
+  for (let k = 1; k < 4; k++) bars += barLine(pageX(k * 4) - PAGE_PAD);
   sys.innerHTML = bars;
   for (const g of drawEvents(events, (e) => e.x)) sys.appendChild(g);
 }
 
-// Page cursor: slides between the notes of line L in time with the beat.
-function pageCursorX(L, t) {
-  const a = run.anchors[L];
-  if (!a) return run.pageLeft;
-  if (t <= a[0][0]) return a[0][1] + (t - a[0][0]) * (a[1][1] - a[0][1]) / Math.max(0.5, a[1][0] - a[0][0]);
-  for (let i = 0; i < a.length - 1; i++) {
-    const [t0, x0] = a[i];
-    const [t1, x1] = a[i + 1];
-    if (t < t1) return x0 + ((t - t0) / (t1 - t0)) * (x1 - x0);
-  }
-  return a[a.length - 1][1];
-}
+// Page cursor: moves at a steady speed across line L.
+const pageCursorX = (L, t) => pageX(t);
 
 // Scroll layout: compose and draw lines until there's enough music ahead.
 function fillScroll(pos) {
@@ -484,6 +462,7 @@ export function readAheadNote(midi, timeMs) {
     target.pressBeat = pos;
     target.claimed = true;
     target.errMs = off * run.spb;
+    run.timing.push({ beat: target.beat, errMs: Math.round(target.errMs) });
     const before = run.held.get(midi); // a press with no release seen: it ends here
     if (before && before.releaseBeat == null) before.releaseBeat = pos;
     run.held.set(midi, target);
@@ -551,10 +530,15 @@ function finish() {
   const rhythm = r.scored.length ? Math.round((100 * sum) / r.scored.length) : 0;
   r.onFinish({
     total: r.judged,
+    beats: Math.min(r.totalBeats, end), // how much of the round was played
     hits: r.hits,
     onTime: r.onTime,
     extra: r.extra,
     avgOffsetMs: avgOff,
+    timing: r.timing,
+    bpm: r.level.bpm,
+    clickMode: r.clickMode,
+    midi: midiTimingStats(),
     rhythm,
     missed: r.missed,
   });
