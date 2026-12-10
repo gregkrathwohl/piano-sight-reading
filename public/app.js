@@ -1,4 +1,4 @@
-import { initMIDI, midiName } from './midi.js?v=dev';
+import { initMIDI, midiName, CLICK_KEY, chosenClick, CLICK_SOUNDS, sendNote } from './midi.js?v=dev';
 import { $, show, starText, buildKeyboard, flashKey } from './ui.js?v=dev';
 import * as S from './staff.js?v=dev';
 import { noteLabel, randomNote, fingerFor, LETTERS } from './notes.js?v=dev';
@@ -69,6 +69,7 @@ progress.read.path ??= 'right';
 progress.paths ??= { right: {}, left: {} }; // stars by level number
 progress.read.pick ??= {}; // level chosen in the dropdown, by path
 progress.read.speed ??= 'normal';
+progress.tests ??= { right: {}, left: {} }; // best test stars by level number
 progress.history ??= []; // read-ahead rounds: { t, path, n, notes, rhythm, stars }
 progress.fingers ??= true;
 const saveProgress = () => localStorage.setItem(STORE_KEY, JSON.stringify(progress));
@@ -226,6 +227,7 @@ function startRead() {
     fingers: progress.fingers,
     layout: progress.read.layout,
     dots: progress.read.dots,
+    test: game.test,
   });
 }
 
@@ -243,7 +245,8 @@ function finishRead(r) {
     if (notes >= 95 && rhythm >= 90) stars = 3;
   }
   if (r.total >= 16) {
-    progress.history.push({ t: Date.now(), path: game.level.path, n: game.index, notes, rhythm, stars });
+    progress.history.push({ t: Date.now(), path: game.level.path, n: game.index, notes, rhythm, stars, test: game.test || undefined });
+    if (game.test && stars > (progress.tests[game.level.path][game.index] || 0)) progress.tests[game.level.path][game.index] = stars;
     if (progress.history.length > 1000) progress.history.splice(0, progress.history.length - 1000);
     saveProgress();
   }
@@ -251,6 +254,7 @@ function finishRead(r) {
     stars,
     title:
       r.total < 16 ? 'Too short to score' :
+      game.test ? (stars >= 2 ? '🏆 Test passed!' : 'Not passed yet') :
       notes === 100 && rhythm >= 97 ? 'Perfect!' :
       stars === 3 ? 'Excellent!' : stars === 2 ? 'Level passed!' : stars === 1 ? 'Getting there' : 'Keep practicing',
     stats: [
@@ -263,7 +267,8 @@ function finishRead(r) {
 // ---------- Rounds ----------
 // index: level index for note-by-note, level number (from 1) for read ahead.
 // Shows the level's intro card first, unless skipIntro (Play again).
-function startLevel(mode, index, skipIntro = false) {
+// test: play it with no helpers (no finger numbers, no colors or messages), graded at the end.
+function startLevel(mode, index, skipIntro = false, test = false) {
   let level = MODES[mode].levels?.[index];
   if (mode === 'read') {
     const base = levelFor(progress.read.path, index);
@@ -271,18 +276,23 @@ function startLevel(mode, index, skipIntro = false) {
     progress.read.pick[base.path] = index;
     saveProgress();
   }
-  game = { mode, index, level, length: lengthValue(modeState(mode).length) };
+  let length = lengthValue(modeState(mode).length);
+  if (test && length === Infinity) length = 8; // a test has an end
+  game = { mode, index, level, length, test };
   $('levelName').textContent = mode === 'read'
-    ? `${level.path === 'left' ? 'Bass' : 'Treble'} · Level ${index} · ${level.title}`
+    ? `${test ? '🏆 Test · ' : ''}${level.path === 'left' ? 'Bass' : 'Treble'} · Level ${index} · ${level.title}`
     : `${index + 1}. ${level.title}`;
   $('feedback').innerHTML = '&nbsp;';
   $('feedback').className = 'feedback';
   if (!skipIntro) {
     $('introNum').textContent = mode === 'read' ? `${level.path === 'left' ? 'Bass' : 'Treble'} · Level ${index}` : `Level ${index + 1}`;
-    $('introTitle').textContent = level.title;
-    $('introNew').textContent = level.desc;
-    $('introTip').textContent = level.tip || '';
-    $('introTip').classList.toggle('hidden', !level.tip);
+    $('introTitle').textContent = test ? `Test: ${level.title}` : level.title;
+    $('introNew').textContent = test ? 'No helpers this time' : level.desc;
+    const tip = test
+      ? 'No finger numbers, no green or red, no hold bars. Just read and play, and keep going if you slip. You\'ll see how you did at the end. Two stars passes.'
+      : level.tip;
+    $('introTip').textContent = tip || '';
+    $('introTip').classList.toggle('hidden', !tip);
     const len = game.length === Infinity ? 'Endless' : mode === 'read' ? `${game.length} bars` : `${game.length} notes`;
     $('introFacts').textContent = mode === 'read' ? `${level.keyName} · ${level.bpm} beats a minute · ${len}` : len;
     $('introStart').onclick = () => beginRound();
@@ -360,7 +370,7 @@ function renderMenu() {
   $('readMenu').classList.toggle('hidden', !read);
   if (!read) $('progressCard').classList.add('hidden');
   $('notesMenu').classList.toggle('hidden', read);
-  for (const id of ['speedRow', 'clickRow', 'layoutRow', 'dotsRow']) $(id).classList.toggle('hidden', !read);
+  for (const id of ['speedRow', 'clickRow', 'pianoSoundRow', 'layoutRow', 'dotsRow']) $(id).classList.toggle('hidden', !read);
 
   picker('lengths', m.lengths, lengthValue(st.length), (n) => (n === Infinity ? 'Endless' : m.lengthLabel(n)),
     (n) => { st.length = n === Infinity ? 'endless' : n; });
@@ -369,6 +379,18 @@ function renderMenu() {
     picker('speeds', Object.keys(SPEEDS), progress.read.speed, (k) => SPEEDS[k].label, (k) => { progress.read.speed = k; });
     const CLICKS = { tablet: 'Tablet', piano: 'Piano', both: 'Both', off: 'Off' };
     picker('clicks', Object.keys(CLICKS), progress.read.click, (k) => CLICKS[k], (k) => { progress.read.click = k; });
+    // Which sound the piano plays for the click; tapping one plays it so you can hear it.
+    const usesPiano = progress.read.click === 'piano' || progress.read.click === 'both';
+    $('pianoSoundRow').classList.toggle('hidden', !usesPiano);
+    const current = Object.keys(CLICK_SOUNDS).find((k) => CLICK_SOUNDS[k] === chosenClick()) || 'other';
+    picker('pianoSounds', ['topNote', 'pianoHigh', 'drumStick'], current,
+      (k) => ({ topNote: 'Top key', pianoHigh: 'High notes', drumStick: 'Side stick' })[k],
+      (k) => {
+        localStorage.setItem(CLICK_KEY, k);
+        const s = CLICK_SOUNDS[k];
+        sendNote(s.accentNote, { channel: s.channel, velocity: s.accentVelocity ?? s.velocity + 25, durMs: 60 });
+        for (let i = 1; i < 4; i++) sendNote(s.note, { channel: s.channel, velocity: s.velocity, atMs: performance.now() + i * 400, durMs: 60 });
+      });
     picker('layouts', ['page', 'scroll'], progress.read.layout, (k) => (k === 'page' ? 'Page' : 'Scrolling'), (k) => { progress.read.layout = k; });
     picker('dots', [true, false], progress.read.dots, (on) => (on ? 'On' : 'Off'), (on) => { progress.read.dots = on; });
     renderPath();
@@ -395,6 +417,10 @@ function renderPath() {
   $('lvTitle').textContent = lv.title;
   $('lvDesc').textContent = lv.desc;
   $('play').onclick = () => startLevel('read', n);
+  const passed = (progress.tests[path][n] || 0) >= 2;
+  $('testBtn').textContent = passed ? '🏆 Test passed · take it again' : '🏆 Take the test';
+  $('testBtn').classList.toggle('passed', passed);
+  $('testBtn').onclick = () => startLevel('read', n, false, true);
 
   renderProgress(path);
 
@@ -403,7 +429,7 @@ function renderPath() {
   for (let k = top; k >= 1; k--) {
     const o = document.createElement('option');
     o.value = k;
-    o.textContent = `${k}. ${levelFor(path, k).title} ${'★'.repeat(pathStars(path, k))}`;
+    o.textContent = `${k}. ${levelFor(path, k).title} ${'★'.repeat(pathStars(path, k))}${(progress.tests[path][k] || 0) >= 2 ? ' 🏆' : ''}`;
     o.selected = k === n;
     sel.appendChild(o);
   }
@@ -485,7 +511,7 @@ $('quit').addEventListener('click', () => {
   }
 });
 $('toMenu').addEventListener('click', renderMenu);
-$('again').addEventListener('click', () => startLevel(game.mode, game.index, true));
+$('again').addEventListener('click', () => startLevel(game.mode, game.index, true, game.test));
 $('introBack').addEventListener('click', renderMenu);
 $('next').addEventListener('click', () => startLevel(game.mode, game.index + 1));
 

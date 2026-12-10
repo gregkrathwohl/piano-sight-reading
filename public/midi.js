@@ -53,7 +53,9 @@ export function sendNote(note, { channel = 0, velocity = 80, atMs, durMs = 80 } 
 
 // Sounds to try for a metronome click through the piano.
 export const CLICK_SOUNDS = {
-  pianoHigh: { label: 'High piano note', channel: 0, note: 96, accentNote: 103, velocity: 45 },
+  // The very top key (C8): short and percussive. Beat 1 is the same key, played harder.
+  topNote: { label: 'Top piano key', channel: 0, note: 108, accentNote: 108, velocity: 38, accentVelocity: 90 },
+  pianoHigh: { label: 'High piano notes (a fifth higher on 1)', channel: 0, note: 96, accentNote: 103, velocity: 45 },
   pianoTop: { label: 'Very high piano note', channel: 0, note: 105, accentNote: 108, velocity: 50 },
   drumStick: { label: 'Drum: side stick', channel: 9, note: 37, accentNote: 37, velocity: 80 },
   drumHat: { label: 'Drum: closed hi-hat', channel: 9, note: 42, accentNote: 42, velocity: 80 },
@@ -77,7 +79,7 @@ export function setCustomClick(program, note) {
   localStorage.setItem(CLICK_KEY, 'custom');
 }
 export const chosenClick = () =>
-  (localStorage.getItem(CLICK_KEY) === 'custom' && customClick()) || CLICK_SOUNDS[localStorage.getItem(CLICK_KEY)] || CLICK_SOUNDS.pianoHigh;
+  (localStorage.getItem(CLICK_KEY) === 'custom' && customClick()) || CLICK_SOUNDS[localStorage.getItem(CLICK_KEY)] || CLICK_SOUNDS.topNote;
 
 // Pick a voice on a channel: bank select, then program change.
 export function setVoice(channel, program, bank = 0) {
@@ -98,7 +100,7 @@ export function prepareClick(sound = chosenClick()) {
 export function pianoClick(atMs, accent, sound = chosenClick()) {
   return sendNote(accent ? sound.accentNote : sound.note, {
     channel: sound.channel,
-    velocity: accent ? Math.min(127, sound.velocity + 25) : sound.velocity,
+    velocity: accent ? sound.accentVelocity ?? Math.min(127, sound.velocity + 25) : sound.velocity,
     atMs,
     durMs: 60,
   });

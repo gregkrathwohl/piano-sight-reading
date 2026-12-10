@@ -5,7 +5,7 @@
 :root {
   --green: #58cc02; --green-edge: #58a700;
   --blue: #1cb0f6; --blue-edge: #1899d6; --blue-tint: #ddf4ff; --blue-line: #84d8ff;
-  --gold: #ffc800; --red: #ff4b4b;
+  --gold: #ffc800; --red: #e5675f;
   --line: #e5e5e5; --text: #3c3c3c; --muted: #777;
 }
 * { box-sizing: border-box; }
@@ -108,12 +108,20 @@ button.ghost { background: none; border: none; padding: 12px 16px; color: var(--
 .shake { animation: shake .3s; }
 @keyframes shake { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
 
-/* Counting: 1 + 2 + 3 + 4 +, the current part of the beat lit */
-.count { display: flex; justify-content: center; gap: 4px; margin-bottom: 4px; font-weight: 900; font-size: 22px; }
-.count span { width: 30px; text-align: center; color: #c4c4c4; border-radius: 8px; transition: color .05s; }
-.count span:nth-child(even) { font-size: 18px; line-height: 30px; }
-.count span.on { color: #fff; background: var(--blue); }
-.count span:first-child.on { background: var(--blue-edge); }
+/* Counting: 1 + 2 + 3 + 4 +. Numbers are big and land hard; the "+" are small and soft. */
+.count { display: flex; justify-content: center; align-items: center; gap: 6px; margin-bottom: 4px; height: 44px; font-weight: 900; }
+.count span { width: 34px; text-align: center; color: #d6d6d6; font-size: 26px; }
+.count span:nth-child(even) { font-size: 17px; width: 22px; }
+.count span.on { color: var(--blue); }
+.count span:first-child.on { color: var(--blue-edge); }
+.count span:nth-child(even).on { color: var(--blue-line); }
+.count span.pulse { animation: landSoft .3s ease-out; }
+.count span:nth-child(odd).pulse { animation: land .35s cubic-bezier(.2, 1.6, .4, 1); }
+.count span:first-child.pulse { animation: landOne .4s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes land { from { transform: scale(1.6); } to { transform: scale(1); } }
+@keyframes landOne { from { transform: scale(2); } to { transform: scale(1.15); } }
+@keyframes landSoft { from { transform: scale(1.2); } to { transform: scale(1); } }
+.count span:first-child.on { transform: scale(1.15); }
 
 /* Level intro */
 #intro { align-items: center; justify-content: center; }
@@ -156,3 +164,8 @@ button.ghost { background: none; border: none; padding: 12px 16px; color: var(--
 #progressChart .pLabel { font: 900 14px Nunito, system-ui, sans-serif; fill: var(--text); }
 
 .tuplet { font: italic 700 13px Georgia, serif; fill: #333; }
+
+/* Test mode */
+.testBtn { width: 100%; margin-top: 8px; color: var(--muted); }
+.testBtn.passed { color: #b08800; border-color: #ffe27a; background: #fff8dc; }
+#game.test .feedback.good, #game.test .feedback.bad, #game.test .feedback.warn { visibility: hidden; }

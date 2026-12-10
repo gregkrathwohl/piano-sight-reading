@@ -27,7 +27,7 @@ const LOOK_AHEAD = 10; // beats of music kept drawn ahead of the playhead
 const PAGE_W = 840;
 
 const COUNT_IN = 4; // clicks before the first note
-const COLORS = { hit: '#1d7a3a', loose: '#1d7a3a', late: '#e58b00', short: '#e58b00', wrong: '#b3261e', miss: '#b3261e' };
+const COLORS = { hit: '#1d7a3a', loose: '#1d7a3a', late: '#e58b00', short: '#e58b00', wrong: '#d0675f', miss: '#d0675f' };
 
 // Rhythm grading. A right note inside the window always counts (and turns green), but the
 // Rhythm score is based on how far off the beat it was, and on how long the key was held.
@@ -47,7 +47,7 @@ let run = null;
 // bars: number of 4-beat bars, or Infinity. clickMode: 'tablet', 'piano', 'both' or 'off'.
 // fingers: show finger numbers. layout: 'page' or 'scroll'. dots: show the beat dots.
 export function startReadAhead(level, opts) {
-  const { bars, onFinish, clickMode = 'tablet', fingers = true, layout = 'page', dots = true } = opts;
+  const { bars, onFinish, clickMode = 'tablet', fingers = true, layout = 'page', dots = true, test = false } = opts;
   stopReadAhead();
   audioCtx(); // unlock sound inside the tap that started the round
   const spb = 60000 / level.bpm;
@@ -57,7 +57,7 @@ export function startReadAhead(level, opts) {
   const sigX = 20 + 46; // key signature starts after the clef
   const pageLeft = sigX + Math.abs(keyCount) * 10 + 14;
   run = {
-    level, bars, spb, onFinish, clickMode, fingers, layout, dots, vh, keyCount, sigX, pageLeft,
+    level, bars, spb, onFinish, clickMode, fingers: fingers && !test, layout, dots, test, vh, keyCount, sigX, pageLeft,
     pageBarW: (PAGE_W - pageLeft - 14) / 4,
     totalBeats: bars * 4,
     nextLine: lineComposer(level),
@@ -109,6 +109,7 @@ export function startReadAhead(level, opts) {
 
   if (clickMode === 'piano' || clickMode === 'both') prepareClick();
   $('bar').style.width = '0';
+  $('game').classList.toggle('test', test); // hides the right/wrong messages
   $('beats').classList.toggle('hidden', !dots);
   run.raf = requestAnimationFrame(frame);
 }
@@ -312,10 +313,17 @@ function showBeat(pos) {
   const onBeat = started && pos - Math.floor(pos) < 0.18;
   $('raHead').setAttribute('opacity', onBeat ? (beat === 0 ? 0.45 : 0.3) : 0.12);
   if (!run.dots) return;
-  // Counting "1 + 2 + 3 + 4 +": light the part of the beat we're in.
-  const half = ((Math.floor(pos * 2) % 8) + 8) % 8;
+  // Counting "1 + 2 + 3 + 4 +": each part of the beat lights up as it arrives. Numbers land
+  // with a hard pulse (beat 1 hardest), the "+" with a soft one, like counting out loud.
+  if (!started) return;
+  const step = Math.floor(pos * 2);
+  if (step === run.countStep) return;
+  run.countStep = step;
+  const half = ((step % 8) + 8) % 8;
   const spans = $('beats').children;
-  for (let i = 0; i < 8; i++) spans[i].classList.toggle('on', started && i === half);
+  for (let i = 0; i < 8; i++) spans[i].classList.remove('on', 'pulse');
+  void spans[half].offsetWidth; // restart the pulse animation
+  spans[half].classList.add('on', 'pulse');
 }
 
 function frame() {
@@ -370,7 +378,7 @@ function frame() {
 
 function judge(n, result, offsetBeats = 0) {
   n.result = result;
-  if (n.el) n.el.style.color = COLORS[result];
+  if (n.el) paint(n.el, COLORS[result]);
   run.judged++;
   const fb = $('feedback');
   if (result === 'late') {
@@ -398,9 +406,14 @@ function xOfBeat(n, beat) {
   return pageCursorX(L, Math.min(LINE, beat - L * LINE));
 }
 
+// Color a note to show how it went (not in a test: there you find out at the end).
+function paint(el, color) {
+  if (el && !run.test) el.style.color = color;
+}
+
 // A bar through the note showing when the key went down and how long it stayed down.
 function drawHold(n, pos) {
-  if (!n.el?.parentNode) return;
+  if (run.test || !n.el?.parentNode) return;
   if (!n.bar) {
     n.bar = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
     n.bar.setAttribute('height', 10);
@@ -425,7 +438,7 @@ export function readAheadRelease(midi, timeMs) {
   n.releaseBeat = pos;
   drawHold(n, pos);
   if (n.dur >= 1.5 && holdScore(pos - n.pressBeat, n.dur) < 0.9) {
-    if (n.el) n.el.style.color = COLORS.short;
+    if (n.el) paint(n.el, COLORS.short);
     if (n.bar) n.bar.setAttribute('fill', '#ff9600');
     const fb = $('feedback');
     fb.className = 'feedback warn';
@@ -447,7 +460,7 @@ export function readAheadNote(midi, timeMs) {
 
   if (target && midi === target.note.midi) {
     const off = pos - target.beat;
-    flashKey(midi, 'right');
+    flashKey(midi, run.test ? 'down' : 'right');
     target.pressBeat = pos;
     target.claimed = true;
     target.errMs = off * run.spb;
@@ -474,7 +487,7 @@ export function readAheadNote(midi, timeMs) {
     if (near.result === 'miss') {
       near.result = 'late';
       run.hits++;
-      if (near.el) near.el.style.color = COLORS.late;
+      if (near.el) paint(near.el, COLORS.late);
     } else {
       judge(near, 'late');
     }
@@ -482,14 +495,14 @@ export function readAheadNote(midi, timeMs) {
     near.errMs = Infinity;
     run.held.set(midi, near);
     run.scored.push(near);
-    flashKey(midi, 'right');
+    flashKey(midi, run.test ? 'down' : 'right');
     fb.className = 'feedback warn';
     fb.textContent = pos < near.beat ? 'Too early' : 'Too late';
     return;
   }
 
   if (target) {
-    flashKey(midi, 'wrong');
+    flashKey(midi, run.test ? 'down' : 'wrong');
     judge(target, 'wrong');
     fb.className = 'feedback bad';
     fb.textContent = `That was ${midiName(midi)}, not ${noteLabel(target.note)}`;
@@ -497,7 +510,7 @@ export function readAheadNote(midi, timeMs) {
   }
   // Nothing due right now: a second key, a note played twice, or a rest.
   run.extra++;
-  flashKey(midi, 'wrong');
+  flashKey(midi, run.test ? 'down' : 'wrong');
   fb.className = 'feedback bad';
   fb.textContent = `Extra note: ${midiName(midi)}`;
 }
