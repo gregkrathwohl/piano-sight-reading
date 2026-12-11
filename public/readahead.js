@@ -33,6 +33,9 @@ const PAGE_PAD = 18;
 const STAFF_END = PAGE_W - 10 - PAGE_PAD;
 
 const COUNT_IN = 4; // clicks before the first note
+// The cursor line reaches a note's left edge (not its center) on the beat: the moment the
+// line touches the note is the moment to play. HEAD is half a note head's width.
+const HEAD = 7;
 // hit: on the beat (green). loose: clearly early or late (orange). late: outside the window.
 const COLORS = { hit: '#1d7a3a', loose: '#e07b00', late: '#e07b00', short: '#e07b00', wrong: '#d0675f', miss: '#d0675f' };
 
@@ -106,7 +109,7 @@ export function startReadAhead(level, opts) {
     shownLine: 1, // page layout: highest line drawn
     lastFinger: null,
     notes: [], // notes to grade: { beat, dur, note, finger, el, result, window, onTime }
-    startMs: performance.now() + 800 + COUNT_IN * spb,
+    startMs: 0, // set once the music is drawn
     lastPianoClick: -COUNT_IN - 1,
     lastTabletClick: -COUNT_IN - 1,
     countLit: null,
@@ -117,6 +120,8 @@ export function startReadAhead(level, opts) {
     scored: [], // right notes, for the Rhythm score
     held: new Map(), // midi -> the right note it's still holding down
     offsets: [], missed: [],
+    lines: [], // every line's events, for the review
+    presses: [], // every key press: { midi, beat, up } (beats from the first note)
     raf: 0,
   };
 
@@ -155,6 +160,10 @@ export function startReadAhead(level, opts) {
   }
 
   if (clickMode === 'piano' || clickMode === 'both') prepareClick();
+  // Start the clock only now that the music is drawn, so a slow first draw (fonts loading)
+  // can't eat into the count-in.
+  run.startMs = performance.now() + 800 + COUNT_IN * spb;
+  run.firstFrame = true;
   $('bar').style.width = '0';
   $('game').classList.toggle('test', test); // hides the right/wrong messages
   $('beats').classList.toggle('hidden', !dots || run.guide === 'count'); // not twice
@@ -213,6 +222,7 @@ function composeLine(L) {
   });
   if (notes.length) run.lastFinger = { step: notes[notes.length - 1].note.step, finger: fingers[fingers.length - 1] };
   run.notes.push(...notes);
+  run.lines[L] = events; // kept for the review
   run.lineCount = L + 1;
   return events;
 }
@@ -278,6 +288,21 @@ const noteRoom = (dur) => 0.55 + 0.45 * dur;
 
 // Page layout: draw line L on its system (lines alternate between the two).
 // Records the line's (beat, x) anchors so the cursor can follow the notes.
+// Sets each event's x for line L and returns the line's cursor anchors: [beat in line, x].
+function layoutLine(events, L, pageLeft, barW) {
+  const pad = PAGE_PAD;
+  for (let b = 0; b < 4; b++) {
+    const inBar = events.filter((e) => Math.floor((e.beat - L * LINE) / 4) === b);
+    const total = inBar.reduce((a, e) => a + noteRoom(e.dur), 0);
+    let used = 0;
+    for (const e of inBar) {
+      e.x = pageLeft + b * barW + pad + (used / total) * (barW - pad);
+      used += noteRoom(e.dur);
+    }
+  }
+  return [...events.map((e) => [e.beat - L * LINE, e.x - HEAD]), [LINE, STAFF_END + PAGE_PAD - HEAD]];
+}
+
 function drawPageLine(L) {
   const sys = $('sys' + (L % 2));
   sys.innerHTML = '';
@@ -285,17 +310,7 @@ function drawPageLine(L) {
   run.anchors = run.anchors || {};
   if (!events) return;
   const barW = run.pageBarW;
-  const pad = PAGE_PAD;
-  for (let b = 0; b < 4; b++) {
-    const inBar = events.filter((e) => Math.floor((e.beat - L * LINE) / 4) === b);
-    const total = inBar.reduce((a, e) => a + noteRoom(e.dur), 0);
-    let used = 0;
-    for (const e of inBar) {
-      e.x = run.pageLeft + b * barW + pad + (used / total) * (barW - pad);
-      used += noteRoom(e.dur);
-    }
-  }
-  run.anchors[L] = [...events.map((e) => [e.beat - L * LINE, e.x]), [LINE, STAFF_END + PAGE_PAD]];
+  run.anchors[L] = layoutLine(events, L, run.pageLeft, barW);
   let bars = '';
   for (let k = 1; k < 4; k++) bars += barLine(run.pageLeft + k * barW);
   // Beat guide: "1 + 2 + 3 + 4 +" under each bar, each count where its beat falls.
@@ -311,8 +326,8 @@ function drawPageLine(L) {
 }
 
 // Page cursor: slides between the notes of line L in time with the beat.
-function pageCursorX(L, t) {
-  const a = run.anchors[L];
+function pageCursorX(L, t, anchors = run.anchors) {
+  const a = anchors[L];
   if (!a) return run.pageLeft;
   if (t <= a[0][0]) return a[0][1] + (t - a[0][0]) * (a[1][1] - a[0][1]) / Math.max(0.5, a[1][0] - a[0][0]);
   for (let i = 0; i < a.length - 1; i++) {
@@ -392,6 +407,12 @@ function showBeat(pos) {
 
 function frame() {
   if (!run) return;
+  // If the tablet was busy and the first frame comes after the count-in should have started,
+  // start the count-in again from now.
+  if (run.firstFrame) {
+    run.firstFrame = false;
+    if (performance.now() > run.startMs - COUNT_IN * run.spb - 100) run.startMs = performance.now() + 400 + COUNT_IN * run.spb;
+  }
   const pos = beatAt(performance.now());
   const lastBeat = run.totalBeats - 1;
 
@@ -401,18 +422,22 @@ function frame() {
   // tablet's own audio delay and still come out on the beat.
   const src = clickSources();
   const due = (b, ahead) => b <= lastBeat && run.startMs + b * run.spb <= performance.now() + ahead;
+  // A sound that's already more than 40 ms late (the tablet stalled) is skipped, so sounds
+  // never pile up and play all at once.
+  const stale = (b) => run.startMs + b * run.spb < performance.now() - 40;
   while (src.piano && due(run.lastPianoClick + 1, 25)) {
     const b = ++run.lastPianoClick;
-    pianoClick(run.startMs + b * run.spb, ((b % 4) + 4) % 4 === 0);
+    if (!stale(b)) pianoClick(run.startMs + b * run.spb, ((b % 4) + 4) % 4 === 0);
   }
   while (src.tablet && due(run.lastTabletClick + 1, 300)) {
     const b = ++run.lastTabletClick;
-    click(run.startMs + b * run.spb, ((b % 4) + 4) % 4 === 0);
+    if (!stale(b)) click(run.startMs + b * run.spb, ((b % 4) + 4) % 4 === 0);
   }
   // The key's chords, on the count-in clicks: through the piano if it's connected, else the tablet.
   const viaPiano = hasOutput();
   while (run.lastChord + 1 < run.keyChords.length && due(run.lastChord + 1 - COUNT_IN, viaPiano ? 25 : 300)) {
     const i = ++run.lastChord;
+    if (stale(i - COUNT_IN)) continue;
     const at = run.startMs + (i - COUNT_IN) * run.spb;
     const durMs = run.spb * 0.85;
     if (viaPiano) for (const m of run.keyChords[i]) sendNote(m, { velocity: i === 3 ? 58 : 48, atMs: at, durMs });
@@ -431,7 +456,7 @@ function frame() {
     $('raCursor').setAttribute('transform', `translate(${Math.max(run.pageLeft - 8, x)} ${(L % 2) * run.vh})`);
   } else {
     fillScroll(pos);
-    $('raScroll').setAttribute('transform', `translate(${PLAY_X - cursorX(pos, scrollX, PX_PER_BEAT, null)} 0)`);
+    $('raScroll').setAttribute('transform', `translate(${PLAY_X + HEAD - cursorX(pos, scrollX, PX_PER_BEAT, null)} 0)`);
   }
 
   // Notes that went by without being played; forget old ones.
@@ -485,7 +510,7 @@ function judge(n, result, offsetBeats = 0) {
 // A key press from the piano or the on-screen keyboard.
 // x of a beat on the music, for the hold bars.
 function xOfBeat(n, beat) {
-  if (run.layout !== 'page') return scrollX(beat);
+  if (run.layout !== 'page') return scrollX(beat) - HEAD;
   const L = Math.floor(n.beat / LINE);
   return pageCursorX(L, Math.min(LINE, beat - L * LINE));
 }
@@ -515,10 +540,14 @@ function drawHold(n, pos) {
 // A key came up: if it was holding a right note, see whether it was held long enough.
 export function readAheadRelease(midi, timeMs) {
   if (!run) return;
+  const pos = beatAt(timeMs);
+  for (let i = run.presses.length - 1; i >= 0; i--) {
+    const p = run.presses[i];
+    if (p.midi === midi) { if (p.up == null) p.up = pos; break; }
+  }
   const n = run.held.get(midi);
   if (!n) return;
   run.held.delete(midi);
-  const pos = beatAt(timeMs);
   n.releaseBeat = pos;
   drawHold(n, pos);
   if (n.dur >= 1.5 && holdScore(pos - n.pressBeat, n.dur) < 0.9) {
@@ -534,6 +563,7 @@ export function readAheadNote(midi, timeMs) {
   if (!run) return;
   const pos = beatAt(timeMs);
   if (pos < -0.5) return; // ignore noodling during the count-in
+  run.presses.push({ midi, beat: pos, up: null });
 
   let target = null;
   for (const n of run.notes) {
@@ -627,5 +657,172 @@ function finish() {
     midi: midiTimingStats(),
     rhythm,
     missed: r.missed,
+    review: {
+      level: r.level, spb: r.spb, end, fingers: r.fingers, keyCount: r.keyCount, sigX: r.sigX, pageLeft: r.pageLeft,
+      lines: r.lines.filter(Boolean), presses: r.presses,
+    },
   });
 }
+
+// ---------- Review: the whole round on one page, and a replay of what you played ----------
+// Each note keeps the color it got. Blue dots are your key presses, placed where the cursor
+// was when the key went down (a dot left of the note's edge was early), with a line for
+// how long the key stayed down. Red dots are wrong keys. Small numbers under the notes
+// say how early (−) or late (+) each note was, in ms.
+let review = null;
+
+// The staff step of a MIDI note, spelled in the level's key where possible.
+function stepOfMidi(midi, level) {
+  for (let step = Math.floor(midi / 12) * 7 - 14; step < Math.floor(midi / 12) * 7 + 7; step++) {
+    if (makeNote(step, level.keyAcc[((step % 7) + 7) % 7]).midi === midi) return step;
+  }
+  for (let step = Math.floor(midi / 12) * 7 - 14; step < Math.floor(midi / 12) * 7 + 7; step++) {
+    if (makeNote(step, 0).midi === midi || makeNote(step, 1).midi === midi) return step;
+  }
+  return null;
+}
+
+export function showReview(data) {
+  stopReview();
+  const { level } = data;
+  const clef = level.clef;
+  const [vy, vh] = S.VIEW_Y[clef];
+  const lines = data.lines.filter((ev) => ev.length && ev[0].beat - (ev[0].beat % LINE) < data.end + 0.5);
+  const barW = (STAFF_END - data.pageLeft) / 4;
+  const anchors = {};
+  const [staffTop, staffBottom] = staffSpan(clef);
+  const sig = S.keySignature(clef, data.keyCount, data.sigX).html;
+  const prevRun = run;
+  run = { level, fingers: data.fingers }; // what drawEvents and barLine need
+  const svg = $('reviewStaff');
+  svg.setAttribute('viewBox', `0 ${vy} ${PAGE_W} ${vh * lines.length}`);
+  let html = '';
+  const groups = [];
+  lines.forEach((events, k) => {
+    const L = Math.floor(events[0].beat / LINE);
+    anchors[L] = layoutLine(events, L, data.pageLeft, barW);
+    let g = S.staffLines(clef, 20, STAFF_END) + sig +
+      `<line x1="${STAFF_END}" x2="${STAFF_END}" y1="${staffTop}" y2="${staffBottom}" stroke="#333" stroke-width="1.4"/>`;
+    for (let b = 1; b < 4; b++) g += barLine(data.pageLeft + b * barW);
+    // Small ticks above the staff where each beat falls.
+    for (let t = 0; t < LINE; t++) {
+      const x = pageCursorX(L, t, anchors).toFixed(1);
+      g += `<line x1="${x}" x2="${x}" y1="${staffTop - 16}" y2="${staffTop - 9}" stroke="#1cb0f6" stroke-width="${t % 4 ? 1 : 2}" opacity=".6"/>`;
+    }
+    for (const e of events) {
+      if (!e.note) continue;
+      const y = S.noteY(clef, e.note.step);
+      // How long the key was held, as a bar through the note.
+      if (e.pressBeat != null) {
+        const x0 = pageCursorX(L, e.pressBeat - L * LINE, anchors);
+        const x1 = pageCursorX(L, Math.min(LINE, (e.releaseBeat ?? data.end) - L * LINE), anchors);
+        g += `<rect x="${x0}" y="${y - 5}" width="${Math.max(4, x1 - x0)}" height="10" rx="5" fill="${e.result === 'hit' ? '#58cc02' : '#ff9600'}" opacity=".3"/>`;
+      }
+      if (Number.isFinite(e.errMs)) {
+        const ms = Math.round(e.errMs);
+        g += `<text x="${e.x}" y="${staffBottom + 30}" text-anchor="middle" class="ms ${Math.abs(ms) <= GREEN_MS ? 'ok' : 'off'}">${ms > 0 ? '+' : ms < 0 ? '−' : ''}${Math.abs(ms)}</text>`;
+      }
+    }
+    // Your presses on this line.
+    for (const p of data.presses) {
+      if (Math.floor(Math.max(0, p.beat) / LINE) !== L) continue;
+      const step = stepOfMidi(p.midi, level);
+      if (step == null) continue;
+      const y = S.noteY(clef, step);
+      const x = pageCursorX(L, p.beat - L * LINE, anchors);
+      const right = events.some((e) => e.note && e.note.midi === p.midi && e.pressBeat === p.beat);
+      const color = right ? '#1cb0f6' : '#d0675f';
+      const x1 = pageCursorX(L, Math.min(LINE, (p.up ?? data.end) - L * LINE), anchors);
+      g += `<line x1="${x}" x2="${Math.max(x, x1)}" y1="${y}" y2="${y}" stroke="${color}" stroke-width="2" opacity=".7"/>` +
+        `<circle cx="${x}" cy="${y}" r="3.6" fill="${color}"/>`;
+    }
+    html += `<g transform="translate(0 ${k * vh})">${g}<g class="sysNotes" data-k="${k}"></g></g>`;
+    groups.push(events);
+  });
+  html += `<g id="rvCursor" display="none"><line x1="0" x2="0" y1="${staffTop - 18}" y2="${staffBottom + 18}" stroke="#1cb0f6" stroke-width="2"/></g>`;
+  svg.innerHTML = html;
+  groups.forEach((events, k) => {
+    const sys = svg.querySelector(`.sysNotes[data-k="${k}"]`);
+    for (const gEl of drawEvents(events, (e) => e.x)) {
+      const e = events.find((ev) => ev.el === gEl);
+      if (e?.result) gEl.style.color = COLORS[e.result];
+      sys.appendChild(gEl);
+    }
+  });
+  run = prevRun;
+  review = { data, anchors, lines, vh, raf: 0, playing: false };
+}
+
+// Replay the round: your presses as sound (through the piano if it's connected), the keys
+// lighting up on the keyboard, and the cursor moving along. Options: also play the
+// right notes softly on the tablet, a click on each beat, and half speed.
+export function playReview({ correct = false, clickOn = true, half = false } = {}) {
+  if (!review) return;
+  stopPlayback();
+  const { data, anchors, lines, vh } = review;
+  const spb = data.spb * (half ? 2 : 1);
+  const startBeat = -1;
+  const t0 = performance.now() + 300 - startBeat * spb;
+  const at = (beat) => t0 + beat * spb;
+  const piano = hasOutput();
+  const queue = [];
+  for (const p of data.presses) queue.push({ beat: p.beat, kind: 'press', p });
+  if (correct) for (const ev of lines) for (const e of ev) if (e.note) queue.push({ beat: e.beat, kind: 'note', e });
+  const lastBeat = Math.min(data.end, lines.length * LINE + Math.floor(lines[0][0].beat / LINE) * LINE);
+  if (clickOn) for (let b = 0; b <= Math.floor(lastBeat); b++) queue.push({ beat: b, kind: 'click' });
+  queue.sort((a, b) => a.beat - b.beat);
+  let qi = 0;
+  const cursor = $('reviewStaff').querySelector('#rvCursor');
+  cursor.removeAttribute('display');
+  const firstL = Math.floor(lines[0][0].beat / LINE);
+  const wrap = $('reviewWrap');
+  review.playing = true;
+  const step = () => {
+    if (!review?.playing) return;
+    const now = performance.now();
+    const pos = (now - t0) / spb;
+    while (qi < queue.length && at(queue[qi].beat) <= now + (piano ? 25 : 200)) {
+      const q = queue[qi++];
+      const when = at(q.beat);
+      if (when < now - 60) continue;
+      if (q.kind === 'click') click(when, q.beat % 4 === 0);
+      else if (q.kind === 'note') chord(when, [q.e.note.midi], Math.max(150, q.e.dur * spb * 0.9));
+      else {
+        const dur = Math.max(80, ((q.p.up ?? q.p.beat + 0.5) - q.p.beat) * spb);
+        if (piano) sendNote(q.p.midi, { velocity: 70, atMs: when, durMs: dur });
+        else chord(when, [q.p.midi], dur);
+        const right = lines.some((ev) => ev.some((e) => e.note && e.note.midi === q.p.midi && e.pressBeat === q.p.beat));
+        setTimeout(() => flashKey(q.p.midi, right ? 'right' : 'wrong'), Math.max(0, when - now));
+      }
+    }
+    const L = Math.max(firstL, Math.floor(Math.max(0, pos) / LINE));
+    const k = L - firstL;
+    if (k >= lines.length || pos > lastBeat + 1) { stopPlayback(); return; }
+    const x = pageCursorX(L, pos - L * LINE, anchors);
+    cursor.setAttribute('transform', `translate(${x} ${k * vh})`);
+    // Keep the line being played in view.
+    const svgEl = $('reviewStaff');
+    const lineH = svgEl.clientHeight / lines.length;
+    const want = k * lineH - 20;
+    if (Math.abs(wrap.scrollTop - want) > lineH * 0.6) wrap.scrollTop = want;
+    review.raf = requestAnimationFrame(step);
+  };
+  review.raf = requestAnimationFrame(step);
+  return true;
+}
+
+export function stopPlayback() {
+  if (!review) return;
+  review.playing = false;
+  cancelAnimationFrame(review.raf);
+  $('reviewStaff').querySelector('#rvCursor')?.setAttribute('display', 'none');
+  review.onStop?.();
+}
+
+export function stopReview() {
+  stopPlayback();
+  review = null;
+}
+
+export const onReviewStop = (fn) => { if (review) review.onStop = fn; };
+export const reviewPlaying = () => !!review?.playing;

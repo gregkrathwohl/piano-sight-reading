@@ -4,7 +4,7 @@ import * as S from './staff.js?v=dev';
 import { noteLabel, randomNote, fingerFor, LETTERS } from './notes.js?v=dev';
 import { levelFor, MAX_LEVEL, migrateLevelV3 } from './curriculum.js?v=dev';
 import { startCheck, stopCheck, checkNote, checkRunning } from './check.js?v=dev';
-import { startReadAhead, stopReadAhead, quitReadAhead, readAheadNote, readAheadRelease, readAheadRunning } from './readahead.js?v=dev';
+import { startReadAhead, stopReadAhead, quitReadAhead, readAheadNote, readAheadRelease, readAheadRunning, showReview, playReview, stopPlayback, stopReview, onReviewStop, reviewPlaying } from './readahead.js?v=dev';
 
 // ---------- Modes and levels ----------
 // Hand-position advice shown above the staff, plus five-finger positions for finger numbers.
@@ -353,6 +353,7 @@ function beginRound() {
   // The keyboard takes note names; read-ahead levels give white-key steps.
   const kb = mode === 'read' ? { clef: level.clef, lo: stepName(level.lo - 1), hi: stepName(level.hi + 1) } : level;
   buildKeyboard(kb, onKey, onKeyUp);
+  $('feedback').after($('keyboard')); // back from the review screen, if it was there
   show('game');
   mode === 'notes' ? startNotes() : startRead();
 }
@@ -376,6 +377,7 @@ function showResults({ stars, title, stats }) {
     ? game.index < MAX_LEVEL && pathUnlocked(game.level.path, game.index + 1)
     : game.index + 1 < MODES[game.mode].levels.length && unlocked(game.mode, game.index + 1);
   $('next').classList.toggle('hidden', !canNext);
+  $('openReview').classList.toggle('hidden', !(game.mode === 'read' && game.lastRun?.review?.lines.length));
   show('results');
 }
 
@@ -663,6 +665,26 @@ $('quit').addEventListener('click', () => {
   }
 });
 $('toMenu').addEventListener('click', renderMenu);
+
+// Review: the round on one page, with your presses, and a replay. The game's keyboard
+// moves over to the review screen while it's open, so the replay can light it up.
+$('openReview').addEventListener('click', () => {
+  show('review');
+  $('reviewKeys').appendChild($('keyboard'));
+  showReview(game.lastRun.review);
+  $('reviewPlay').textContent = '▶ Play it back';
+});
+$('reviewPlay').addEventListener('click', () => {
+  if (reviewPlaying()) { stopPlayback(); return; }
+  playReview({ correct: $('rvCorrect').checked, clickOn: $('rvClick').checked, half: $('rvHalf').checked });
+  $('reviewPlay').textContent = '■ Stop';
+  onReviewStop(() => { $('reviewPlay').textContent = '▶ Play it back'; });
+});
+$('reviewBack').addEventListener('click', () => {
+  stopReview();
+  $('feedback').after($('keyboard'));
+  show('results');
+});
 $('again').addEventListener('click', () => startLevel(game.mode, game.index, true, game.test));
 $('introBack').addEventListener('click', renderMenu);
 $('sylBack').addEventListener('click', renderMenu);

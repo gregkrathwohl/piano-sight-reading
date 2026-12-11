@@ -77,6 +77,24 @@
   <div id="keyboard" class="keyboard"></div>
 </section>
 
+<!-- Review: the whole round on one page, and a replay -->
+<section id="review" class="screen hidden">
+  <header class="top">
+    <button id="reviewBack" class="ghost quit">✕</button>
+    <div class="levelName">Review</div>
+    <div></div>
+  </header>
+  <div class="reviewControls">
+    <button id="reviewPlay" class="btn green small">▶ Play it back</button>
+    <label><input type="checkbox" id="rvCorrect"> Right notes too</label>
+    <label><input type="checkbox" id="rvClick" checked> Click</label>
+    <label><input type="checkbox" id="rvHalf"> Half speed</label>
+  </div>
+  <p class="reviewLegend"><span class="dot blue"></span> your key presses &nbsp; <span class="dot red"></span> wrong keys &nbsp; <span class="tick"></span> where each beat falls &nbsp; numbers: ms early (−) or late (+)</p>
+  <div id="reviewWrap" class="reviewWrap"><svg id="reviewStaff" xmlns="http://www.w3.org/2000/svg"></svg></div>
+  <div id="reviewKeys"></div>
+</section>
+
 <!-- Timing check: play middle C on every click -->
 <section id="check" class="screen hidden">
   <header class="top"><button id="checkBack" class="ghost quit">←</button><h1 class="sylTitle">Timing check</h1><span></span></header>
@@ -128,6 +146,7 @@
     <div class="buttons">
       <button id="next" class="btn green">Next level</button>
       <button id="again" class="btn">Play again</button>
+      <button id="openReview" class="btn">Review what you played</button>
       <button id="toMenu" class="ghost">Back to menu</button>
     </div>
   </div>
