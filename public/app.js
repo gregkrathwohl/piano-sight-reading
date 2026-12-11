@@ -70,6 +70,15 @@ progress.paths ??= { right: {}, left: {} }; // stars by level number
 progress.read.pick ??= {}; // level chosen in the dropdown, by path
 progress.read.speed ??= 'normal';
 progress.tests ??= { right: {}, left: {} }; // best test stars by level number
+// Stars used to need two to pass; now one star passes. Old stars shift down one
+// (old 3 stars ≈ new 2), so nothing counts as passed that wasn't before.
+if (!progress.starsV2) {
+  for (const book of [progress.paths, progress.tests]) {
+    for (const side of Object.values(book || {})) for (const k of Object.keys(side)) side[k] = Math.max(0, side[k] - 1);
+  }
+  progress.starsV2 = true;
+  localStorage.setItem('sightReading.progress', JSON.stringify(progress));
+}
 progress.history ??= []; // read-ahead rounds: { t, path, n, notes, rhythm, stars }
 progress.fingers ??= true;
 const saveProgress = () => localStorage.setItem(STORE_KEY, JSON.stringify(progress));
@@ -85,7 +94,15 @@ const unlocked = (mode, i) => i === 0 || starsFor(mode, i - 1) >= 2;
 const pathStars = (path, n) => progress.paths[path][n] || 0;
 const testStars = (path, n) => progress.tests[path][n] || 0;
 // Two stars in practice, or a silver medal in the test, opens the next level.
-const pathUnlocked = (path, n) => n === 1 || pathStars(path, n - 1) >= 2 || testStars(path, n - 1) >= 2;
+// One star (or any medal) on a level opens the next.
+const pathUnlocked = (path, n) => n === 1 || pathStars(path, n - 1) >= 1 || testStars(path, n - 1) >= 1;
+// Read-ahead stars come from Notes + Rhythm, out of 200. Each needs 80 or more for any star,
+// so great rhythm can't make up for lots of wrong notes (or the other way round).
+const STAR_TOTALS = [170, 185, 195]; // 1 star (passes the level), 2 stars, 3 stars
+function readStars(notes, rhythm) {
+  if (notes < 80 || rhythm < 80) return 0;
+  return STAR_TOTALS.filter((t) => notes + rhythm >= t).length;
+}
 const MEDALS = ['', '🥉', '🥈', '🥇'];
 const MEDAL_NAMES = ['', 'Bronze', 'Silver', 'Gold'];
 const highestUnlocked = (path) => {
@@ -244,13 +261,9 @@ function finishRead(r) {
   const rhythm = r.rhythm;
   // Stars need at least 4 bars, so quitting early can't earn them.
   let stars = 0;
+  if (r.beats >= 16 && r.total >= 4) stars = readStars(notes, rhythm);
   if (r.beats >= 16 && r.total >= 4) {
-    if (notes >= 70) stars = 1;
-    if (notes >= 85 && rhythm >= 65) stars = 2;
-    if (notes >= 95 && rhythm >= 90) stars = 3;
-  }
-  if (r.beats >= 16 && r.total >= 4) {
-    progress.history.push({ t: Date.now(), path: game.level.path, n: game.index, notes, rhythm, stars, test: game.test || undefined });
+    progress.history.push({ t: Date.now(), path: game.level.path, n: game.index, notes, rhythm, stars, v: 2, test: game.test || undefined });
     if (game.test && stars > (progress.tests[game.level.path][game.index] || 0)) progress.tests[game.level.path][game.index] = stars;
     if (progress.history.length > 1000) progress.history.splice(0, progress.history.length - 1000);
     saveProgress();
@@ -261,11 +274,13 @@ function finishRead(r) {
       !(r.beats >= 16 && r.total >= 4) ? 'Too short to score' :
       game.test ? (stars ? `${MEDALS[stars]} ${MEDAL_NAMES[stars]} medal!` : 'No medal yet') :
       notes === 100 && rhythm === 100 ? 'Perfect!' :
-      stars === 3 ? 'Excellent!' : stars === 2 ? 'Level passed!' : stars === 1 ? 'Getting there' : 'Keep practicing',
+      stars === 3 ? 'Excellent!' : stars === 2 ? 'Great!' : stars === 1 ? 'Level passed!' : 'Keep practicing',
     stats: [
       [notes, 'Notes'],
       [rhythm, 'Rhythm'],
+      [notes + rhythm, 'Total / 200'],
     ],
+    targets: targetText(notes, rhythm, stars),
     // A steady lean one way is worth knowing: it can be a delay in the click, not you.
     note: r.hits < 8 ? '' : Math.abs(r.avgOffsetMs) < 25 ? 'Your timing was centered on the beat'
       : `On average you played ${Math.round(Math.abs(r.avgOffsetMs))} ms ${r.avgOffsetMs > 0 ? 'late' : 'early'}`,
@@ -298,7 +313,7 @@ function startLevel(mode, index, skipIntro = false, test = false) {
     $('introTitle').textContent = test ? `Test: ${level.title}` : level.title;
     $('introNew').textContent = test ? 'No helpers this time' : level.desc;
     const tip = test
-      ? 'No finger numbers, no green or red, no hold bars. Just read and play, and keep going if you slip. You\'ll see how you did at the end. Two stars passes.'
+      ? 'No finger numbers, no green or red, no hold bars. Just read and play, and keep going if you slip. You\'ll see how you did at the end. Bronze passes.'
       : level.tip;
     $('introTip').textContent = tip || '';
     $('introTip').classList.toggle('hidden', !tip);
@@ -321,7 +336,16 @@ function beginRound() {
   mode === 'notes' ? startNotes() : startRead();
 }
 
-function showResults({ stars, title, stats, note = '' }) {
+// The star targets, and what's next: "Pass 170 · ★★ 185 · ★★★ 195 · 4 more for ★★".
+function targetText(notes, rhythm, stars) {
+  const total = notes + rhythm;
+  let next = '';
+  if (notes < 80 || rhythm < 80) next = `Stars need 80+ in both`;
+  else if (stars < 3) next = `${STAR_TOTALS[stars] - total} more for ${'★'.repeat(stars + 1)}`;
+  return `Pass ${STAR_TOTALS[0]} · ★★ ${STAR_TOTALS[1]} · ★★★ ${STAR_TOTALS[2]}${next ? ` — ${next}` : ''}`;
+}
+
+function showResults({ stars, title, stats, note = '', targets = '' }) {
   // Practice earns stars; a test earns a medal (saved in finishRead) instead.
   const st = game.test ? { stars: {} } : game.mode === 'read' ? { stars: progress.paths[game.level.path] } : modeState(game.mode);
   if (stars > (st.stars[game.index] || 0)) {
@@ -336,6 +360,7 @@ function showResults({ stars, title, stats, note = '' }) {
   $('stars').textContent = game.test ? MEDALS[stars] || '–' : starText(stars);
   $('resultTitle').textContent = title;
   $('resultNote').textContent = note;
+  $('resultTargets').textContent = targets;
   renderTiming(game.mode === 'read' ? game.lastRun : null);
   $('resultStats').innerHTML = stats.map(([v, label]) => `<div><b>${v}</b><span>${label}</span></div>`).join('');
   const canNext = game.mode === 'read'
@@ -592,7 +617,8 @@ function renderProgress(path) {
   const days = [];
   let best = 0;
   for (const h of rounds) {
-    best = Math.max(best, h.stars >= 2 ? Math.min(MAX_LEVEL, h.n + 1) : h.n);
+    const passed = h.v ? h.stars >= 1 : h.stars >= 2; // older rounds needed two stars
+    best = Math.max(best, passed ? Math.min(MAX_LEVEL, h.n + 1) : h.n);
     const day = new Date(h.t).toDateString();
     if (days.length && days[days.length - 1].day === day) days[days.length - 1].level = best;
     else days.push({ day, t: h.t, level: best });
