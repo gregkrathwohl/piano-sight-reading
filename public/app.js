@@ -2,7 +2,7 @@ import { initMIDI, midiName, CLICK_KEY, chosenClick, CLICK_SOUNDS, sendNote } fr
 import { $, show, starText, buildKeyboard, flashKey } from './ui.js?v=dev';
 import * as S from './staff.js?v=dev';
 import { noteLabel, randomNote, fingerFor, LETTERS } from './notes.js?v=dev';
-import { levelFor, MAX_LEVEL } from './curriculum.js?v=dev';
+import { levelFor, MAX_LEVEL, migrateLevelV3 } from './curriculum.js?v=dev';
 import { startCheck, stopCheck, checkNote, checkRunning } from './check.js?v=dev';
 import { startReadAhead, stopReadAhead, quitReadAhead, readAheadNote, readAheadRelease, readAheadRunning } from './readahead.js?v=dev';
 
@@ -70,6 +70,7 @@ progress.read.path ??= 'right';
 progress.paths ??= { right: {}, left: {} }; // stars by level number
 progress.read.pick ??= {}; // level chosen in the dropdown, by path
 progress.read.speed ??= 'normal';
+progress.read.hearKey ??= true; // play the key's chords during the count-in
 progress.tests ??= { right: {}, left: {} }; // best test stars by level number
 // Stars used to need two to pass; now one star passes. Old stars shift down one
 // (old 3 stars ≈ new 2), so nothing counts as passed that wasn't before.
@@ -81,6 +82,29 @@ if (!progress.starsV2) {
   localStorage.setItem('sightReading.progress', JSON.stringify(progress));
 }
 progress.history ??= []; // read-ahead rounds: { t, path, n, notes, rhythm, stars }
+// Each key used to be 5 levels; now it's 9. Levels past the key of C move to the matching
+// place in the longer path, and every level before your furthest one counts as passed.
+if (!progress.levelsV3) {
+  for (const path of ['right', 'left']) {
+    const old = progress.paths[path] || {};
+    const moved = {};
+    let top = 0;
+    for (const [k, v] of Object.entries(old)) {
+      const n = migrateLevelV3(+k);
+      moved[n] = Math.max(moved[n] || 0, v);
+      if (v >= 1) top = Math.max(top, n);
+    }
+    for (let n = 1; n < top; n++) moved[n] ||= 1;
+    progress.paths[path] = moved;
+    const tests = {};
+    for (const [k, v] of Object.entries(progress.tests[path] || {})) tests[migrateLevelV3(+k)] = v;
+    progress.tests[path] = tests;
+    if (progress.read.pick?.[path]) progress.read.pick[path] = migrateLevelV3(progress.read.pick[path]);
+  }
+  for (const h of progress.history) if (h.n) h.n = migrateLevelV3(h.n);
+  progress.levelsV3 = true;
+  localStorage.setItem(STORE_KEY, JSON.stringify(progress));
+}
 progress.fingers ??= true;
 const saveProgress = () => localStorage.setItem(STORE_KEY, JSON.stringify(progress));
 
@@ -249,6 +273,7 @@ function startRead() {
     layout: progress.read.layout,
     dots: progress.read.dots,
     guide: progress.read.guide || 'cursor',
+    hearKey: progress.read.hearKey,
     test: game.test,
   });
 }
@@ -280,10 +305,6 @@ function finishRead(r) {
       [notes, 'Notes'],
       [rhythm, 'Rhythm'],
     ],
-    targets: targetText(notes, rhythm, stars),
-    // A steady lean one way is worth knowing: it can be a delay in the click, not you.
-    note: r.hits < 8 ? '' : Math.abs(r.avgOffsetMs) < 25 ? 'Your timing was centered on the beat'
-      : `On average you played ${Math.round(Math.abs(r.avgOffsetMs))} ms ${r.avgOffsetMs > 0 ? 'late' : 'early'}`,
   });
   sendReport(r, notes, rhythm, stars);
 }
@@ -336,18 +357,7 @@ function beginRound() {
   mode === 'notes' ? startNotes() : startRead();
 }
 
-// The star targets, and what's next: "★ 85 · ★★ 90 · ★★★ 98 in both — Rhythm to 90 for ★★".
-function targetText(notes, rhythm, stars) {
-  let next = '';
-  if (stars < 3) {
-    const bar = STAR_BARS[stars];
-    const short = [['Notes', notes], ['Rhythm', rhythm]].filter(([, v]) => v < bar).map(([k]) => k);
-    next = `${short.join(' and ')} to ${bar} for ${'★'.repeat(stars + 1)}`;
-  }
-  return `★ ${STAR_BARS[0]} · ★★ ${STAR_BARS[1]} · ★★★ ${STAR_BARS[2]} in both${next ? ` — ${next}` : ''}`;
-}
-
-function showResults({ stars, title, stats, note = '', targets = '' }) {
+function showResults({ stars, title, stats }) {
   // Practice earns stars; a test earns a medal (saved in finishRead) instead.
   const st = game.test ? { stars: {} } : game.mode === 'read' ? { stars: progress.paths[game.level.path] } : modeState(game.mode);
   if (stars > (st.stars[game.index] || 0)) {
@@ -361,9 +371,6 @@ function showResults({ stars, title, stats, note = '', targets = '' }) {
   }
   $('stars').textContent = game.test ? MEDALS[stars] || '–' : starText(stars);
   $('resultTitle').textContent = title;
-  $('resultNote').textContent = note;
-  $('resultTargets').textContent = targets;
-  renderTiming(game.mode === 'read' ? game.lastRun : null);
   $('resultStats').innerHTML = stats.map(([v, label]) => `<div><b>${v}</b><span>${label}</span></div>`).join('');
   const canNext = game.mode === 'read'
     ? game.index < MAX_LEVEL && pathUnlocked(game.level.path, game.index + 1)
@@ -410,7 +417,7 @@ function renderMenu() {
   $('readMenu').classList.toggle('hidden', !read);
   if (!read) $('progressCard').classList.add('hidden');
   $('notesMenu').classList.toggle('hidden', read);
-  for (const id of ['speedRow', 'clickRow', 'pianoSoundRow', 'layoutRow', 'dotsRow', 'reportRow', 'guideRow']) $(id).classList.toggle('hidden', !read);
+  for (const id of ['speedRow', 'clickRow', 'pianoSoundRow', 'layoutRow', 'dotsRow', 'reportRow', 'guideRow', 'hearKeyRow']) $(id).classList.toggle('hidden', !read);
 
   picker('lengths', m.lengths, lengthValue(st.length), (n) => (n === Infinity ? 'Endless' : m.lengthLabel(n)),
     (n) => { st.length = n === Infinity ? 'endless' : n; });
@@ -431,6 +438,7 @@ function renderMenu() {
         sendNote(s.accentNote, { channel: s.channel, velocity: s.accentVelocity ?? s.velocity + 25, durMs: 60 });
         for (let i = 1; i < 4; i++) sendNote(s.note, { channel: s.channel, velocity: s.velocity, atMs: performance.now() + i * 400, durMs: 60 });
       });
+    picker('hearKeys', [true, false], progress.read.hearKey, (on) => (on ? 'On' : 'Off'), (on) => { progress.read.hearKey = on; });
     picker('layouts', ['page', 'scroll'], progress.read.layout, (k) => (k === 'page' ? 'Page' : 'Scrolling'), (k) => { progress.read.layout = k; });
     picker('dots', [true, false], progress.read.dots, (on) => (on ? 'On' : 'Off'), (on) => { progress.read.dots = on; });
     picker('guides', ['cursor', 'count'], progress.read.guide || 'cursor',
@@ -554,7 +562,7 @@ function sendReport(r, notes, rhythm, stars) {
     extra: r.extra,
     userAgent: navigator.userAgent,
   };
-  postReport(report, (text) => { $('timingText').textContent += `\n${text}`; });
+  postReport(report, (text) => console.log(text));
 }
 // Send a report to the Mac, if reports are on; status(text) says how it went.
 function postReport(report, status) {
@@ -578,49 +586,6 @@ function checkReportServer() {
   );
 }
 addEventListener('focus', () => { if (!$('menu').classList.contains('hidden')) checkReportServer(); });
-
-function renderTiming(r) {
-  const t = r?.timing || [];
-  $('timingCard').classList.toggle('hidden', t.length < 4);
-  if (t.length < 4) return;
-  const W = 480, H = 130, L = 44, R = 8, mid = H / 2, MAX = 250;
-  const last = Math.max(...t.map((d) => d.beat), 1);
-  const y = (ms) => mid + (Math.max(-MAX, Math.min(MAX, ms)) / MAX) * (mid - 8);
-  const band = y(90) - mid;
-  let svg = `<rect x="${L}" y="${mid - band}" width="${W - L - R}" height="${2 * band}" fill="#58cc02" opacity=".12"/>` +
-    `<line x1="${L}" x2="${W - R}" y1="${mid}" y2="${mid}" stroke="#bbb"/>` +
-    `<text x="${L - 6}" y="16" text-anchor="end" class="axis">late</text>` +
-    `<text x="${L - 6}" y="${mid + 4}" text-anchor="end" class="axis">0</text>` +
-    `<text x="${L - 6}" y="${H - 8}" text-anchor="end" class="axis">early</text>`;
-  for (const d of t) {
-    const x = L + (d.beat / last) * (W - L - R);
-    svg += `<circle cx="${x.toFixed(1)}" cy="${y(d.errMs).toFixed(1)}" r="4" fill="${Math.abs(d.errMs) <= 90 ? '#58cc02' : '#e07b00'}"><title>${d.errMs > 0 ? '+' : ''}${d.errMs} ms</title></circle>`;
-  }
-  $('timingChart').innerHTML = svg;
-
-  const errs = t.map((d) => d.errMs);
-  const mean = errs.reduce((a, b) => a + b, 0) / errs.length;
-  const sd = Math.sqrt(errs.reduce((a, b) => a + (b - mean) ** 2, 0) / errs.length);
-  const half = (part) => { const p = part.map((d) => d.errMs); return Math.round(p.reduce((a, b) => a + b, 0) / p.length); };
-  const h = Math.floor(t.length / 2);
-  const m = r.midi;
-  const lines = [
-    `Average: ${Math.round(mean)} ms (${mean < 0 ? 'early' : 'late'})   Spread: ±${Math.round(sd)} ms`,
-    `First half: ${half(t.slice(0, h))} ms   Second half: ${half(t.slice(h))} ms`,
-    `Tempo ${r.bpm} · click: ${r.clickMode}`,
-    m ? `Piano timestamps: ${m.medianLagMs} ms behind (range ${m.minLagMs} to ${m.maxLagMs}), ignored ${m.ignored} of ${m.presses}` : 'Piano timestamps: none (on-screen keys)',
-    `Notes (ms): ${errs.join(' ')}`,
-  ];
-  $('timingText').textContent = lines.join('\n');
-  $('copyReport').onclick = () => {
-    const text = `${lines.join('\n')}\n${navigator.userAgent}`;
-    navigator.clipboard?.writeText(text).then(
-      () => { $('copyReport').textContent = 'Copied'; },
-      () => { $('copyReport').textContent = 'Could not copy'; },
-    );
-  };
-  $('copyReport').textContent = 'Copy report';
-}
 
 // A small line chart: the highest level reached on each day you practiced (last 14 practice days).
 function renderProgress(path) {

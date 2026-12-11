@@ -91,15 +91,34 @@ const C_LESSONS = [
   lv([-3, 7], 4, ALL, 75, 'C major review'),
 ];
 
-// Each new key starts again from five notes, then builds back up.
-const keyLessons = (key) => {
+// Scale degree (0 = tonic, 0–6) of the key's newest sharp or flat, or null for no accidentals.
+function newestAccidentalDegree(key) {
+  const k = KEYS[key];
+  if (!k.count) return null;
+  const letter = (k.count > 0 ? SHARP_ORDER : FLAT_ORDER)[Math.abs(k.count) - 1];
+  return (LETTERS.indexOf(letter) - LETTERS.indexOf(k.tonic) + 7) % 7;
+}
+
+// Each new key replays the path through C, faster: five notes (always including the
+// key's new sharp or flat), then skips, rests, the octave, rhythms and range, with a
+// scale-run level and an arpeggio level mixed in. extras: skills learned so far (sixteenths,
+// syncopation, triplets), which come back in the key's last two levels.
+const keyLessons = (key, extras = []) => {
   const name = KEYS[key].name;
+  const deg = newestAccidentalDegree(key);
+  // Five notes from the tonic, stretched by one note if the new sharp or flat sits just outside.
+  const first = deg === 6 ? [-1, 4] : deg === 5 ? [0, 5] : [0, 4];
+  const R = ['quarters', 'halves', 'rests'];
   return [
-    lv([0, 4], 1, QH, 65, `${name}: five notes`, 'key'),
-    lv([0, 4], 2, ['quarters', 'halves', 'eighths'], 70, `${name}: skips and eighths`),
-    lv([0, 7], 2, ['quarters', 'halves', 'rests'], 70, `${name}: the octave`),
-    lv([0, 7], 3, ALL, 75, `${name}: all the rhythms`),
-    lv([-3, 7], 4, ALL, 75, `${name}: low to high`),
+    lv(first, 2, QH, 65, `${name}: first notes`, 'key'),
+    lv(first, 3, R, 70, `${name}: skips and rests`),
+    { ...lv([0, 7], 1, ['quarters', 'eighths'], 70, `${name}: scale runs`), style: 'scale' },
+    lv([0, 7], 3, R, 70, `${name}: the octave`),
+    lv([0, 7], 2, ['quarters', 'halves', 'eighths'], 70, `${name}: eighth notes`),
+    { ...lv([-3, 7], 4, ['quarters', 'halves', 'eighths'], 70, `${name}: arpeggios`), style: 'arpeggio', tip: 'arpeggio' },
+    lv([0, 7], 3, ALL, 75, `${name}: dotted rhythms`),
+    lv([-3, 7], 4, [...ALL, ...extras], 75, `${name}: low to high`),
+    lv([-3, 7], 4, [...ALL, ...extras], 80, `${name} review`),
   ].map((st) => ({ ...st, key }));
 };
 
@@ -136,28 +155,60 @@ const EVERYTHING = [...ALL, 'syncopation', 'sixteenths', 'triplets'];
 // (back in an easy key), then a couple more keys.
 // Every stage belongs to a unit, shown as a section heading on the all-levels screen.
 const unit = (name, stages) => stages.map((st) => ({ ...st, unit: name }));
-const keyUnit = (key) => unit(KEYS[key].name, keyLessons(key));
+const keyUnit = (key, extras) => unit(KEYS[key].name, keyLessons(key, extras));
+const S16 = ['sixteenths'];
+const S16S = ['sixteenths', 'syncopation'];
+const S16ST = ['sixteenths', 'syncopation', 'triplets'];
 
-const STAGES = [
+// Units before the keys: the path through C. These stay fixed, so saved stars keep their meaning.
+const C_UNITS = [
   ...unit('First notes', C_LESSONS.slice(0, 8)),
   ...unit('The octave', C_LESSONS.slice(8, 13)),
   ...unit('Rhythm', C_LESSONS.slice(13, 19)),
   ...unit('Low and high', C_LESSONS.slice(19)),
+];
+const STAGES = [
+  ...C_UNITS,
   ...keyUnit('G'), ...keyUnit('F'),
   ...unit('Sixteenth notes', SIXTEENTHS),
-  ...keyUnit('Am'),
+  ...keyUnit('Am', S16),
   ...unit('Range', RANGE),
-  ...keyUnit('D'), ...keyUnit('Bb'),
+  ...keyUnit('D', S16), ...keyUnit('Bb', S16),
   ...unit('Syncopation', SYNCOPATION),
-  ...keyUnit('Em'), ...keyUnit('Dm'),
+  ...keyUnit('Em', S16S), ...keyUnit('Dm', S16S),
   ...unit('Triplets', TRIPLETS),
-  ...keyUnit('A'), ...keyUnit('Eb'),
+  ...keyUnit('A', S16ST), ...keyUnit('Eb', S16ST),
   ...unit('Scales', SCALES),
-  ...keyUnit('Bm'), ...keyUnit('Gm'),
-  ...keyUnit('E'), ...keyUnit('Ab'),
-  ...keyUnit('Fsm'), ...keyUnit('Cm'),
+  ...keyUnit('Bm', S16ST), ...keyUnit('Gm', S16ST),
+  ...keyUnit('E', S16ST), ...keyUnit('Ab', S16ST),
+  ...keyUnit('Fsm', S16ST), ...keyUnit('Cm', S16ST),
 ];
-export const MAX_LEVEL = 150;
+// The lessons, then two rounds of every key with everything.
+export const MAX_LEVEL = STAGES.length + 2 * MASTERY_KEYS.length;
+
+// Saved progress from before the keys got longer (each key was 5 levels). Old level n
+// maps to the matching place in the new path: same unit, same share of the way through it.
+const OLD_UNITS = [
+  ['G major', 5], ['F major', 5], ['Sixteenth notes', 3], ['A minor', 5], ['Range', 3], ['D major', 5], ['B♭ major', 5],
+  ['Syncopation', 3], ['E minor', 5], ['D minor', 5], ['Triplets', 3], ['A major', 5], ['E♭ major', 5], ['Scales', 2],
+  ['B minor', 5], ['G minor', 5], ['E major', 5], ['A♭ major', 5], ['F♯ minor', 5], ['C minor', 5],
+];
+const OLD_LESSONS = C_UNITS.length + OLD_UNITS.reduce((a, [, c]) => a + c, 0);
+export function migrateLevelV3(n) {
+  if (n <= C_UNITS.length) return n;
+  if (n > OLD_LESSONS) return Math.min(MAX_LEVEL, STAGES.length + (n - OLD_LESSONS));
+  let k = n - C_UNITS.length - 1;
+  for (const [name, count] of OLD_UNITS) {
+    if (k < count) {
+      const start = STAGES.findIndex((st) => st.unit === name);
+      const size = STAGES.filter((st) => st.unit === name).length;
+      // The last old level maps to the last new one; earlier ones spread in between.
+      return start + 1 + (count === 1 ? 0 : Math.round((k * (size - 1)) / (count - 1)));
+    }
+    k -= count;
+  }
+  return n;
+}
 
 const TIPS = {
   three: 'Put your thumb on the first note and keep one finger on each key. Play one note on each click, and keep going even if you miss one.',
@@ -178,6 +229,7 @@ const TIPS = {
   triplet: 'Triplets: three notes squeezed evenly into one click, marked with a small 3. Count "1-trip-let, 2-trip-let" and keep them even, with no long-short.',
   tripletVsEighth: 'Now triplets and eighth notes both show up. Eighths split a click in two ("1 +"), triplets in three ("1-trip-let"). Check for the 3 before you play.',
   scale: 'Scale runs: long lines of steps, up and down the key. Use the fingering to keep going without running out of fingers: the thumb tucks under on the way up and a finger crosses over on the way down.',
+  arpeggio: 'Arpeggios: the notes of a chord played one at a time, like 1-3-5 of the key. Your hand stretches over every other key, so read the shape: line-line-line or space-space-space on the staff.',
   sync: 'Syncopation: a note that starts on the "+" and holds across the beat. Keep counting "1 + 2 +" and feel where the beat is, even when you don\'t play on it.',
 };
 
@@ -189,14 +241,14 @@ function keyTip(key) {
     const home = k.name.split(' ')[0];
     const sig = k.count === 0 ? 'no sharps or flats' : `the same key signature as ${rel.name}`;
     return `${k.name}: ${sig}, but now ${home} is home. Melodies circle around ${home} and end on it, which gives the darker, minor sound. ` +
-      `We're back to five notes, starting on ${home}.`;
+      `We start again with a few notes around ${home}, then work back up through everything you learned in C.`;
   }
   const order = (k.count > 0 ? SHARP_ORDER : FLAT_ORDER).slice(0, Math.abs(k.count));
   const sign = k.count > 0 ? '♯' : '♭';
   const names = order.map((l) => l + sign);
   const list = names.join(', ').replace(/, ([^,]*)$/, ' and $1');
   return `${k.name} has ${list} in the key signature, right after the clef. Every ${order.join(', every ').replace(/, every ([^,]*)$/, ' and every $1')} you see is played as ${list}, in every octave. ` +
-    `We're back to five notes, starting on ${k.name.split(' ')[0]}, so you can get used to the new key before it gets harder.`;
+    `We start again with a few notes around ${k.name.split(' ')[0]}, including the new ${names[names.length - 1]}, then work back up through everything you learned in C, a little faster.`;
 }
 
 // The settings of level n, before they're turned into notes.
@@ -277,6 +329,8 @@ function whatsNew(n, st, tonicStep) {
     if (st.key !== was.key) news.push(`Back to ${KEYS[st.key].name}`);
     else if (st.range[1] - st.range[0] > was.range[1] - was.range[0]) news.push(`Now across ${st.range[1] - st.range[0] + 1} notes`);
   }
+  if (st.style === 'scale') news.unshift('Scale runs: long lines of steps');
+  if (st.style === 'arpeggio') news.unshift('Arpeggios: the notes of each chord, one at a time');
   if (!news.length) news.push('Putting it together');
   return news.join(' · ');
 }
@@ -318,6 +372,7 @@ export function levelFor(path, n) {
     bpm: st.bpm,
     title: st.title,
     unit: st.unit,
+    style: st.style || null, // 'scale' or 'arpeggio': the kind of melody
     desc: whatsNew(n, st, tonicStep),
     tip: st.tip === 'key' ? keyTip(st.key) : st.tip ? TIPS[st.tip] : null,
     // A five-note range is played in one fixed position: thumb (right) or pinky (left) on the lowest note.

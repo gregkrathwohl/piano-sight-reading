@@ -5,13 +5,13 @@
 //   scroll: the music slides past a fixed line.
 // Notes can be any length (whole to eighth) and lines can have rests and key signatures.
 // Graded on pitch and on when each note starts.
-import { $, audioCtx, click, flashKey } from './ui.js?v=dev';
+import { $, audioCtx, click, chord, flashKey } from './ui.js?v=dev';
 import * as S from './staff.js?v=dev';
-import { noteLabel } from './notes.js?v=dev';
+import { noteLabel, makeNote } from './notes.js?v=dev';
 import { lineComposer } from './compose.js?v=dev';
 import { fingerLine } from './fingering.js?v=dev';
 import { KEYS } from './curriculum.js?v=dev';
-import { midiName, pianoClick, hasOutput, prepareClick, midiTimingStats, resetMidiTimingStats } from './midi.js?v=dev';
+import { midiName, pianoClick, sendNote, hasOutput, prepareClick, midiTimingStats, resetMidiTimingStats } from './midi.js?v=dev';
 
 const LINE = 16; // beats per line: 4 bars of 4/4
 const BAR_PAD = 0.3; // space inside each bar line, in beats
@@ -62,11 +62,30 @@ const holdScore = (heldBeats, dur) => {
 
 let run = null;
 
+// Hearing the key: during the count-in the piano plays I – IV – V – I, one chord per click,
+// so the home note is in your ear before you start. Chords sit in the hand's own register.
+function keyChords(level) {
+  const up = level.path === 'left' ? 7 : 0; // left hand: chords an octave above the low tonic
+  const base = level.tonicStep + up;
+  const midi = (deg, raise = 0) => {
+    const step = base + deg;
+    return makeNote(step, level.keyAcc[((step % 7) + 7) % 7]).midi + raise;
+  };
+  // In a minor key the V chord borrows the raised seventh, which pulls hardest toward home.
+  const lead = level.minor ? 1 : 0;
+  return [
+    [midi(-7), midi(0), midi(2), midi(4)],
+    [midi(-4), midi(0), midi(3), midi(5)],
+    [midi(-3), midi(-1, lead), midi(1), midi(4)],
+    [midi(-7), midi(0), midi(2), midi(4)],
+  ];
+}
+
 // level: from curriculum.levelFor. onFinish(stats) runs when the round ends.
 // bars: number of 4-beat bars, or Infinity. clickMode: 'tablet', 'piano', 'both' or 'off'.
 // fingers: show finger numbers. layout: 'page' or 'scroll'. dots: show the beat dots.
 export function startReadAhead(level, opts) {
-  const { bars, onFinish, clickMode = 'tablet', fingers = true, layout = 'page', dots = true, test = false, guide = 'cursor' } = opts;
+  const { bars, onFinish, clickMode = 'tablet', fingers = true, layout = 'page', dots = true, test = false, guide = 'cursor', hearKey = true } = opts;
   stopReadAhead();
   resetMidiTimingStats();
   audioCtx(); // unlock sound inside the tap that started the round
@@ -91,6 +110,8 @@ export function startReadAhead(level, opts) {
     lastPianoClick: -COUNT_IN - 1,
     lastTabletClick: -COUNT_IN - 1,
     countLit: null,
+    keyChords: hearKey ? keyChords(level) : [],
+    lastChord: -1,
     timing: [], // each right note: { beat, errMs } (negative = early)
     hits: 0, onTime: 0, judged: 0, extra: 0,
     scored: [], // right notes, for the Rhythm score
@@ -387,6 +408,15 @@ function frame() {
   while (src.tablet && due(run.lastTabletClick + 1, 300)) {
     const b = ++run.lastTabletClick;
     click(run.startMs + b * run.spb, ((b % 4) + 4) % 4 === 0);
+  }
+  // The key's chords, on the count-in clicks: through the piano if it's connected, else the tablet.
+  const viaPiano = hasOutput();
+  while (run.lastChord + 1 < run.keyChords.length && due(run.lastChord + 1 - COUNT_IN, viaPiano ? 25 : 300)) {
+    const i = ++run.lastChord;
+    const at = run.startMs + (i - COUNT_IN) * run.spb;
+    const durMs = run.spb * 0.85;
+    if (viaPiano) for (const m of run.keyChords[i]) sendNote(m, { velocity: i === 3 ? 58 : 48, atMs: at, durMs });
+    else chord(at, run.keyChords[i], durMs);
   }
 
   if (run.layout === 'page') {

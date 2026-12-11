@@ -62,6 +62,7 @@ export function lineComposer(level) {
   const hi = level.hi - level.tonicStep;
   const center = (lo + hi) / 2;
   const mode = level.minor ? MINOR : MAJOR;
+  const style = level.style; // 'scale', 'arpeggio' or null
   const toNote = (deg) => {
     const step = level.tonicStep + deg;
     return makeNote(step, level.keyAcc[mod7(step)]);
@@ -85,11 +86,16 @@ export function lineComposer(level) {
       const isChord = chord.includes(mod7(d));
       let w;
       if (prev === null) w = isChord ? 4 : 0.2;
+      else if (style === 'arpeggio') w = isChord ? 4 : 0.08; // chord notes only, beat or not
       else if (strong) w = isChord ? 4 : 0.6;
       else w = Math.abs(move) === 1 ? 4 : isChord ? 1.5 : 0.4;
       if (move === 0) w *= 0.2;
-      w /= 1 + 0.35 * Math.abs(move);
-      if (Math.abs(lastMove) >= 3 && Math.sign(move) === Math.sign(lastMove)) w *= 0.15; // step back after a leap
+      w /= 1 + (style === 'arpeggio' ? 0.1 : 0.35) * Math.abs(move);
+      // Scale runs: steps, and keep going the same way.
+      if (style === 'scale' && prev !== null) w *= Math.abs(move) === 1 ? (Math.sign(move) === Math.sign(lastMove) ? 6 : 2.5) : 0.25;
+      // Arpeggios: climb or fall through the chord, rather than turning back each note.
+      if (style === 'arpeggio' && prev !== null && Math.sign(move) === Math.sign(lastMove)) w *= 2;
+      if (style !== 'arpeggio' && Math.abs(lastMove) >= 3 && Math.sign(move) === Math.sign(lastMove)) w *= 0.15; // step back after a leap
       const off = (d - center) / Math.max(2, hi - lo);
       w *= Math.exp(-1 * off * off); // a gentle pull toward the middle of the range
       // Notes that haven't come up in a while get more likely, so the whole range gets used.
@@ -135,8 +141,9 @@ export function lineComposer(level) {
         return start;
       }
       const strong = e.t % 2 === 0 || e.dur >= 2;
-      // Keep eighth notes close together: they go by fast.
-      return play(choose(chord, strong, e.dur < 1 ? Math.min(level.leap, 2) : level.leap));
+      // Keep eighth notes close together: they go by fast (arpeggios may skip through the chord).
+      const short = style === 'arpeggio' ? Math.min(level.leap, 3) : Math.min(level.leap, 2);
+      return play(choose(chord, strong, e.dur < 1 ? short : level.leap));
     });
   }
 

@@ -48,6 +48,26 @@ export function click(atMs, accent) {
   osc.stop(t + 0.06);
 }
 
+// A soft chord heard at `atMs`, for playing the key before a round when there's no piano.
+export function chord(atMs, midis, durMs) {
+  const ctx = audioCtx();
+  const latency = ctx.outputLatency || ctx.baseLatency || 0;
+  const t = Math.max(ctx.currentTime, ctx.currentTime + (atMs - performance.now()) / 1000 - latency);
+  const end = t + durMs / 1000;
+  for (const m of midis) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.value = 440 * Math.pow(2, (m - 69) / 12);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.12, t + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, end);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(end + 0.02);
+  }
+}
+
 // ---------- On-screen keyboard ----------
 const keyEls = new Map(); // midi -> element
 
