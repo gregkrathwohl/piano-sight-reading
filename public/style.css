@@ -214,3 +214,20 @@ button.ghost { background: none; border: none; padding: 12px 16px; color: var(--
 .reportStatus a { color: var(--blue-edge); }
 
 .resultTargets { margin: -8px 0 6px; font-size: 14px; font-weight: 800; color: var(--text); }
+
+/* Beat guide under each bar */
+#staff .cnt { font: 800 17px Nunito, sans-serif; fill: #bdbdbd; }
+#staff .cnt.plus { font-size: 12px; }
+#staff .cnt.on { fill: var(--blue); font-size: 26px; font-weight: 900; }
+#staff .cnt.plus.on { fill: var(--blue); font-size: 16px; }
+
+/* Timing check */
+.checkBody { width: min(520px, 100%); margin: 0 auto; padding: 20px; text-align: center; display: flex; flex-direction: column; gap: 14px; }
+.checkIntro { color: var(--muted); font-size: 16px; }
+.checkBeat { font-size: 110px; font-weight: 900; color: var(--blue); line-height: 1; min-height: 110px; }
+.checkBeat.countIn { color: #c9c9c9; }
+.checkHint { color: var(--muted); font-weight: 700; min-height: 1.2em; }
+.checkSummary { font-size: 20px; }
+.checkSummary small { display: block; font-size: 13px; color: var(--muted); margin-top: 6px; }
+.checkNotesLabel { font-size: 13px; color: var(--muted); margin-bottom: -8px; }
+.checkNotes { font-family: ui-monospace, monospace; font-size: 14px; word-spacing: 4px; }

@@ -66,7 +66,7 @@ let run = null;
 // bars: number of 4-beat bars, or Infinity. clickMode: 'tablet', 'piano', 'both' or 'off'.
 // fingers: show finger numbers. layout: 'page' or 'scroll'. dots: show the beat dots.
 export function startReadAhead(level, opts) {
-  const { bars, onFinish, clickMode = 'tablet', fingers = true, layout = 'page', dots = true, test = false } = opts;
+  const { bars, onFinish, clickMode = 'tablet', fingers = true, layout = 'page', dots = true, test = false, guide = 'cursor' } = opts;
   stopReadAhead();
   resetMidiTimingStats();
   audioCtx(); // unlock sound inside the tap that started the round
@@ -77,6 +77,7 @@ export function startReadAhead(level, opts) {
   const sigX = 20 + 46; // key signature starts after the clef
   const pageLeft = sigX + Math.abs(keyCount) * 10 + 14;
   run = {
+    guide: layout === 'page' ? guide : 'cursor', // 'count': 1 + 2 + 3 + 4 + under each bar instead of a cursor
     level, bars, spb, onFinish, clickMode, fingers: fingers && !test, layout, dots, test, vh, keyCount, sigX, pageLeft,
     pageBarW: (STAFF_END - pageLeft) / 4,
     totalBeats: bars * 4,
@@ -87,7 +88,9 @@ export function startReadAhead(level, opts) {
     lastFinger: null,
     notes: [], // notes to grade: { beat, dur, note, finger, el, result, window, onTime }
     startMs: performance.now() + 800 + COUNT_IN * spb,
-    lastClick: -COUNT_IN - 1,
+    lastPianoClick: -COUNT_IN - 1,
+    lastTabletClick: -COUNT_IN - 1,
+    countLit: null,
     timing: [], // each right note: { beat, errMs } (negative = early)
     hits: 0, onTime: 0, judged: 0, extra: 0,
     scored: [], // right notes, for the Rhythm score
@@ -99,8 +102,9 @@ export function startReadAhead(level, opts) {
   const [staffTop, staffBottom] = staffSpan(clef);
   const top = staffTop - 18;
   const bottom = staffBottom + 18;
+  run.countY = staffBottom + 38;
   const cursor =
-    `<g id="raCursor">` +
+    `<g id="raCursor"${run.guide === 'count' ? ' display="none"' : ''}>` +
     `<rect id="raHead" x="-14" y="${top}" width="28" height="${bottom - top}" rx="6" fill="#1cb0f6" opacity="0.12"/>` +
     `<line x1="0" x2="0" y1="${top}" y2="${bottom}" stroke="#1cb0f6" stroke-width="2" opacity="0.6"/>` +
     `</g>`;
@@ -272,6 +276,14 @@ function drawPageLine(L) {
   run.anchors[L] = [...events.map((e) => [e.beat - L * LINE, e.x]), [LINE, STAFF_END + PAGE_PAD]];
   let bars = '';
   for (let k = 1; k < 4; k++) bars += barLine(run.pageLeft + k * barW);
+  // Beat guide: "1 + 2 + 3 + 4 +" under each bar, each count where its beat falls.
+  if (run.guide === 'count') {
+    for (let i = 0; i < LINE * 2; i++) {
+      const x = pageCursorX(L, i / 2).toFixed(1);
+      const label = i % 2 ? '+' : String(((i / 2) % 4) + 1);
+      bars += `<text class="cnt${i % 2 ? ' plus' : ''}" data-i="${i}" x="${x}" y="${run.countY}" text-anchor="middle">${label}</text>`;
+    }
+  }
   sys.innerHTML = bars;
   for (const g of drawEvents(events, (e) => e.x)) sys.appendChild(g);
 }
@@ -319,12 +331,22 @@ function cursorX(pos, xOf, beatW, endX) {
 }
 
 // One click through the tablet, the piano, or both. Falls back to the tablet with no piano attached.
-function metronome(atMs, accent) {
+// Beat guide: light the count we're on (the number on the beat, the "+" halfway).
+function lightCount(L, pos) {
+  const i = pos < 0 ? -1 : Math.floor(pos * 2) - L * LINE * 2;
+  const key = `${L}:${i}`;
+  if (key === run.countLit) return;
+  run.countLit = key;
+  for (const el of $('staff').querySelectorAll('.cnt.on')) el.classList.remove('on');
+  if (i >= 0) $('sys' + (L % 2)).querySelector(`.cnt[data-i="${i}"]`)?.classList.add('on');
+}
+
+// Which clicks this round uses: the piano, the tablet, or both (the tablet if no piano).
+function clickSources() {
   const mode = run.clickMode;
-  if (mode === 'off') return;
+  if (mode === 'off') return { piano: false, tablet: false };
   const piano = (mode === 'piano' || mode === 'both') && hasOutput();
-  if (piano) pianoClick(atMs, accent);
-  if (mode === 'tablet' || mode === 'both' || !piano) click(atMs, accent);
+  return { piano, tablet: mode === 'tablet' || mode === 'both' || !piano };
 }
 
 // Flash the playhead on each beat (stronger on beat 1), and light the beat dots if shown.
@@ -352,15 +374,24 @@ function frame() {
   const pos = beatAt(performance.now());
   const lastBeat = run.totalBeats - 1;
 
-  // Metronome: send each click just before it's due. Only ~25 ms ahead: some devices play
-  // MIDI the moment it's sent, ignoring the timestamp, and a click sent early sounds early.
-  while (run.lastClick + 1 <= lastBeat && run.startMs + (run.lastClick + 1) * run.spb <= performance.now() + 25) {
-    const b = ++run.lastClick;
-    metronome(run.startMs + b * run.spb, ((b % 4) + 4) % 4 === 0);
+  // Metronome. Piano clicks go out only ~25 ms ahead: some devices play MIDI the moment
+  // it's sent, ignoring the timestamp, so a click sent early would sound early. Tablet clicks
+  // are scheduled further ahead, so the sound can start early enough to make up for the
+  // tablet's own audio delay and still come out on the beat.
+  const src = clickSources();
+  const due = (b, ahead) => b <= lastBeat && run.startMs + b * run.spb <= performance.now() + ahead;
+  while (src.piano && due(run.lastPianoClick + 1, 25)) {
+    const b = ++run.lastPianoClick;
+    pianoClick(run.startMs + b * run.spb, ((b % 4) + 4) % 4 === 0);
+  }
+  while (src.tablet && due(run.lastTabletClick + 1, 300)) {
+    const b = ++run.lastTabletClick;
+    click(run.startMs + b * run.spb, ((b % 4) + 4) % 4 === 0);
   }
 
   if (run.layout === 'page') {
     const L = Math.max(0, Math.floor(pos / LINE));
+    if (run.guide === 'count') lightCount(L, pos);
     // Once you're under way on a line, the other system turns over to the next line.
     if (L >= 1 && pos - L * LINE > 0.6 && run.shownLine < L + 1) {
       run.shownLine = L + 1;

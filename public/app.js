@@ -3,6 +3,7 @@ import { $, show, starText, buildKeyboard, flashKey } from './ui.js?v=dev';
 import * as S from './staff.js?v=dev';
 import { noteLabel, randomNote, fingerFor, LETTERS } from './notes.js?v=dev';
 import { levelFor, MAX_LEVEL } from './curriculum.js?v=dev';
+import { startCheck, stopCheck, checkNote, checkRunning } from './check.js?v=dev';
 import { startReadAhead, stopReadAhead, quitReadAhead, readAheadNote, readAheadRelease, readAheadRunning } from './readahead.js?v=dev';
 
 // ---------- Modes and levels ----------
@@ -96,12 +97,11 @@ const testStars = (path, n) => progress.tests[path][n] || 0;
 // Two stars in practice, or a silver medal in the test, opens the next level.
 // One star (or any medal) on a level opens the next.
 const pathUnlocked = (path, n) => n === 1 || pathStars(path, n - 1) >= 1 || testStars(path, n - 1) >= 1;
-// Read-ahead stars come from Notes + Rhythm, out of 200. Each needs 80 or more for any star,
-// so great rhythm can't make up for lots of wrong notes (or the other way round).
-const STAR_TOTALS = [170, 185, 195]; // 1 star (passes the level), 2 stars, 3 stars
+// Read-ahead stars: both Notes and Rhythm must reach the bar, so the lower one decides.
+// 85+ in both passes the level (1 star), 90+ is 2 stars, 98+ is 3 stars.
+const STAR_BARS = [85, 90, 98];
 function readStars(notes, rhythm) {
-  if (notes < 80 || rhythm < 80) return 0;
-  return STAR_TOTALS.filter((t) => notes + rhythm >= t).length;
+  return STAR_BARS.filter((t) => Math.min(notes, rhythm) >= t).length;
 }
 const MEDALS = ['', '🥉', '🥈', '🥇'];
 const MEDAL_NAMES = ['', 'Bronze', 'Silver', 'Gold'];
@@ -248,6 +248,7 @@ function startRead() {
     fingers: progress.fingers,
     layout: progress.read.layout,
     dots: progress.read.dots,
+    guide: progress.read.guide || 'cursor',
     test: game.test,
   });
 }
@@ -278,7 +279,6 @@ function finishRead(r) {
     stats: [
       [notes, 'Notes'],
       [rhythm, 'Rhythm'],
-      [notes + rhythm, 'Total / 200'],
     ],
     targets: targetText(notes, rhythm, stars),
     // A steady lean one way is worth knowing: it can be a delay in the click, not you.
@@ -336,13 +336,15 @@ function beginRound() {
   mode === 'notes' ? startNotes() : startRead();
 }
 
-// The star targets, and what's next: "Pass 170 · ★★ 185 · ★★★ 195 · 4 more for ★★".
+// The star targets, and what's next: "★ 85 · ★★ 90 · ★★★ 98 in both — Rhythm to 90 for ★★".
 function targetText(notes, rhythm, stars) {
-  const total = notes + rhythm;
   let next = '';
-  if (notes < 80 || rhythm < 80) next = `Stars need 80+ in both`;
-  else if (stars < 3) next = `${STAR_TOTALS[stars] - total} more for ${'★'.repeat(stars + 1)}`;
-  return `Pass ${STAR_TOTALS[0]} · ★★ ${STAR_TOTALS[1]} · ★★★ ${STAR_TOTALS[2]}${next ? ` — ${next}` : ''}`;
+  if (stars < 3) {
+    const bar = STAR_BARS[stars];
+    const short = [['Notes', notes], ['Rhythm', rhythm]].filter(([, v]) => v < bar).map(([k]) => k);
+    next = `${short.join(' and ')} to ${bar} for ${'★'.repeat(stars + 1)}`;
+  }
+  return `★ ${STAR_BARS[0]} · ★★ ${STAR_BARS[1]} · ★★★ ${STAR_BARS[2]} in both${next ? ` — ${next}` : ''}`;
 }
 
 function showResults({ stars, title, stats, note = '', targets = '' }) {
@@ -376,6 +378,7 @@ function onKeyUp(midi, timeMs) {
 }
 
 function onKey(midi, timeMs) {
+  if (checkRunning()) return checkNote(midi, timeMs);
   if (!game || $('game').classList.contains('hidden')) return;
   game.mode === 'notes' ? notesNote(midi) : readAheadNote(midi, timeMs);
 }
@@ -407,7 +410,7 @@ function renderMenu() {
   $('readMenu').classList.toggle('hidden', !read);
   if (!read) $('progressCard').classList.add('hidden');
   $('notesMenu').classList.toggle('hidden', read);
-  for (const id of ['speedRow', 'clickRow', 'pianoSoundRow', 'layoutRow', 'dotsRow', 'reportRow']) $(id).classList.toggle('hidden', !read);
+  for (const id of ['speedRow', 'clickRow', 'pianoSoundRow', 'layoutRow', 'dotsRow', 'reportRow', 'guideRow']) $(id).classList.toggle('hidden', !read);
 
   picker('lengths', m.lengths, lengthValue(st.length), (n) => (n === Infinity ? 'Endless' : m.lengthLabel(n)),
     (n) => { st.length = n === Infinity ? 'endless' : n; });
@@ -430,6 +433,9 @@ function renderMenu() {
       });
     picker('layouts', ['page', 'scroll'], progress.read.layout, (k) => (k === 'page' ? 'Page' : 'Scrolling'), (k) => { progress.read.layout = k; });
     picker('dots', [true, false], progress.read.dots, (on) => (on ? 'On' : 'Off'), (on) => { progress.read.dots = on; });
+    picker('guides', ['cursor', 'count'], progress.read.guide || 'cursor',
+      (k) => (k === 'cursor' ? 'Cursor' : 'Counts under the bars'), (k) => { progress.read.guide = k; });
+    $('guideRow').classList.toggle('hidden', progress.read.layout === 'scroll');
     const reporting = !!localStorage.getItem(REPORT_KEY);
     picker('reports', [true, false], reporting, (on) => (on ? 'On' : 'Off'), (on) => {
       if (on) localStorage.setItem(REPORT_KEY, MAC_REPORT_URL);
@@ -546,10 +552,15 @@ function sendReport(r, notes, rhythm, stars) {
     extra: r.extra,
     userAgent: navigator.userAgent,
   };
-  const status = (text) => { $('timingText').textContent += `\n${text}`; };
+  postReport(report, (text) => { $('timingText').textContent += `\n${text}`; });
+}
+// Send a report to the Mac, if reports are on; status(text) says how it went.
+function postReport(report, status) {
+  const url = localStorage.getItem(REPORT_KEY);
+  if (!url) return;
   fetch(url.replace(/\/$/, '') + '/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(report) })
     .then((res) => status(res.ok ? 'Report sent to the Mac ✓' : `Report not sent (${res.status})`))
-    .catch(() => status('Report not sent: open the report server address once in Chrome and choose Proceed'));
+    .catch((err) => status(`Report not sent (${err.message}). In Settings, tap the "not connected" link and choose Proceed.`));
 }
 
 // Settings: say whether the Mac's report server can be reached. Chrome only reaches it after
@@ -688,6 +699,23 @@ $('toMenu').addEventListener('click', renderMenu);
 $('again').addEventListener('click', () => startLevel(game.mode, game.index, true, game.test));
 $('introBack').addEventListener('click', renderMenu);
 $('sylBack').addEventListener('click', renderMenu);
+$('openCheck').addEventListener('click', () => {
+  $('checkResult').classList.add('hidden');
+  $('checkBeat').classList.add('hidden');
+  $('checkHint').textContent = '';
+  $('checkStart').textContent = 'Start';
+  show('check');
+});
+$('checkBack').addEventListener('click', () => { stopCheck(); renderMenu(); });
+$('checkStart').addEventListener('click', () => {
+  $('checkStart').classList.add('hidden');
+  $('checkSent').textContent = '';
+  startCheck(progress.read.click, (result) => {
+    $('checkStart').textContent = 'Again';
+    $('checkStart').classList.remove('hidden');
+    postReport({ time: new Date().toISOString(), ...result, userAgent: navigator.userAgent }, (t) => { $('checkSent').textContent = t; });
+  });
+});
 $('next').addEventListener('click', () => startLevel(game.mode, game.index + 1));
 
 // ---------- Piano ----------
