@@ -105,7 +105,8 @@ export function startReadAhead(level, opts) {
   run.countY = staffBottom + 38;
   const cursor =
     `<g id="raCursor"${run.guide === 'count' ? ' display="none"' : ''}>` +
-    `<rect id="raHead" x="-14" y="${top}" width="28" height="${bottom - top}" rx="6" fill="#1cb0f6" opacity="0.12"/>` +
+    // The glow trails behind the line, so the line is the first thing to reach a note: on the beat.
+    `<rect id="raHead" x="-26" y="${top}" width="26" height="${bottom - top}" rx="6" fill="#1cb0f6" opacity="0.12"/>` +
     `<line x1="0" x2="0" y1="${top}" y2="${bottom}" stroke="#1cb0f6" stroke-width="2" opacity="0.6"/>` +
     `</g>`;
   const sig = S.keySignature(clef, keyCount, sigX).html;
@@ -135,7 +136,7 @@ export function startReadAhead(level, opts) {
   if (clickMode === 'piano' || clickMode === 'both') prepareClick();
   $('bar').style.width = '0';
   $('game').classList.toggle('test', test); // hides the right/wrong messages
-  $('beats').classList.toggle('hidden', !dots);
+  $('beats').classList.toggle('hidden', !dots || run.guide === 'count'); // not twice
   run.raf = requestAnimationFrame(frame);
 }
 
@@ -364,9 +365,8 @@ function showBeat(pos) {
   run.countStep = step;
   const half = ((step % 8) + 8) % 8;
   const spans = $('beats').children;
-  for (let i = 0; i < 8; i++) spans[i].classList.remove('on', 'pulse');
-  void spans[half].offsetWidth; // restart the pulse animation
-  spans[half].classList.add('on', 'pulse');
+  for (let i = 0; i < 8; i++) spans[i].classList.remove('on');
+  spans[half].classList.add('on');
 }
 
 function frame() {

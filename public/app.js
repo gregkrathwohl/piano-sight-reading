@@ -544,6 +544,8 @@ function sendReport(r, notes, rhythm, stars) {
     level: { path: game.level.path, n: game.index, title: game.level.title, key: game.level.keyName, bpm: r.bpm },
     test: !!game.test,
     clickMode: r.clickMode,
+    guide: progress.read.guide || 'cursor',
+    speed: progress.read.speed || 'normal',
     scores: { notes, rhythm, stars },
     avgOffsetMs: Math.round(r.avgOffsetMs),
     midi: r.midi,

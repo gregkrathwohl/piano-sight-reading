@@ -78,8 +78,10 @@ export function fingering(x, y, up, finger, tipY = null) {
 
 export function accidental(x, y, acc, color) {
   const sign = acc === 1 ? '♯' : '♭';
-  const dy = acc === 1 ? 7 : 3;
-  return `<text x="${x}" y="${y + dy}" class="clef" font-size="48" fill="${color}">${sign}</text>`;
+  // A little smaller than the font's own size, to match printed music: a sharp spans
+  // about three staff spaces, a flat about two and a half.
+  const dy = acc === 1 ? 6 : 2.5;
+  return `<text x="${x}" y="${y + dy}" class="clef" font-size="40" fill="${color}">${sign}</text>`;
 }
 
 const BG = '#fff'; // page color, for the hole in open noteheads
