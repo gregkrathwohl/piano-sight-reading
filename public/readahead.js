@@ -101,7 +101,10 @@ export function startReadAhead(level, opts) {
   audioCtx(); // unlock sound inside the tap that started the round
   const spb = 60000 / level.bpm;
   const clef = level.clef;
-  const [vy, vh] = S.VIEW_Y[clef];
+  // Room above the staff for the level's highest note and the finger number over it.
+  let [vy, vh] = S.VIEW_Y[clef];
+  const roomTop = S.noteY(clef, level.hi) - 34;
+  if (roomTop < vy) { vh += vy - roomTop; vy = roomTop; }
   const keyCount = KEYS[level.key].count;
   const sigX = 20 + 46; // key signature starts after the clef
   const pageLeft = sigX + Math.abs(keyCount) * 10 + 14;
@@ -199,6 +202,8 @@ export function quitReadAhead() {
 }
 
 export const readAheadRunning = () => run !== null;
+// For testing from the browser console: the round in progress (or the last one).
+export const debugRound = () => run ?? lastRound;
 
 const beatAt = (ms) => (ms - run.startMs) / run.spb;
 
@@ -480,9 +485,7 @@ function frame() {
   }
 
   // Notes that went by without being played; forget old ones.
-  for (const n of run.notes) {
-    if (!n.result && pos > n.beat + n.window) judge(n, 'miss');
-  }
+  markMisses(pos);
   while (run.notes.length && run.notes[0].beat < pos - 4) run.notes.shift();
 
   for (const n of run.held.values()) drawHold(n, pos);
@@ -502,6 +505,28 @@ function frame() {
     return;
   }
   run.raf = requestAnimationFrame(frame);
+}
+
+// Notes are graded one at a time, in order. The note you're on stays the one a key press is
+// matched against until you play it, or until it's nearly time for the next note: then it
+// counts as missed and the next note takes over. So a wrong key while you're still on a note
+// counts against that note, instead of being taken as the next note played early.
+function giveUpAt(i) {
+  const n = run.notes[i];
+  const next = run.notes[i + 1];
+  // The last part of the gap (half of the next note's early side) belongs to the next note.
+  return next ? next.beat - next.window / 2 : n.beat + n.window;
+}
+function markMisses(pos) {
+  for (let i = 0; i < run.notes.length; i++) {
+    if (!run.notes[i].result && pos > giveUpAt(i)) judge(run.notes[i], 'miss');
+  }
+}
+// The note a press at pos is matched against: the first one not yet graded, once its
+// window has opened. Null if the next note isn't due yet.
+function currentNote(pos) {
+  const n = run.notes.find((m) => !m.result);
+  return n && pos >= n.beat - n.window ? n : null;
 }
 
 function judge(n, result, offsetBeats = 0) {
@@ -585,11 +610,8 @@ export function readAheadNote(midi, timeMs) {
   if (pos < -0.5) return; // ignore noodling during the count-in
   run.presses.push({ midi, beat: pos, up: null });
 
-  let target = null;
-  for (const n of run.notes) {
-    if (n.result || Math.abs(n.beat - pos) > n.window) continue;
-    if (!target || Math.abs(n.beat - pos) < Math.abs(target.beat - pos)) target = n;
-  }
+  markMisses(pos); // in case the screen hasn't caught up since the last frame
+  const target = currentNote(pos);
   const fb = $('feedback');
 
   if (target && midi === target.note.midi) {
@@ -607,32 +629,25 @@ export function readAheadNote(midi, timeMs) {
     return;
   }
 
-  // The right key for a note you were late for (a hesitation), or early for when nothing
-  // else is due: it still counts as the right note, and scores nothing for rhythm.
+  // The right key for a note you already missed (a hesitation): it still counts as the
+  // right note, and scores nothing for rhythm.
   let near = null;
   for (const n of run.notes) {
-    if (n.note.midi !== midi || n.claimed || Math.abs(n.beat - pos) > 1.25) continue;
-    const late = n.beat < pos && (n.result === 'miss' || (!n.result && pos > n.beat + n.window));
-    const early = !target && !n.result && n.beat > pos;
-    if (!late && !early) continue;
-    if (!near || Math.abs(n.beat - pos) < Math.abs(near.beat - pos)) near = n;
+    if (n.note.midi !== midi || n.claimed || n.result !== 'miss' || n.beat > pos || pos - n.beat > 1.25) continue;
+    if (!near || n.beat > near.beat) near = n;
   }
   if (near) {
     near.claimed = true;
-    if (near.result === 'miss') {
-      near.result = 'late';
-      run.hits++;
-      if (near.el) paint(near.el, COLORS.late);
-    } else {
-      judge(near, 'late');
-    }
+    near.result = 'late'; // was a miss: now the right note, late
+    run.hits++;
+    if (near.el) paint(near.el, COLORS.late);
     near.pressBeat = pos;
     near.errMs = Infinity;
     run.held.set(midi, near);
     run.scored.push(near);
     flashKey(midi, run.test ? 'down' : 'right');
     fb.className = 'feedback warn';
-    fb.textContent = pos < near.beat ? 'Too early' : 'Too late';
+    fb.textContent = 'Too late';
     return;
   }
 
@@ -643,11 +658,14 @@ export function readAheadNote(midi, timeMs) {
     fb.textContent = `That was ${midiName(midi)}, not ${noteLabel(target.note)}`;
     return;
   }
-  // Nothing due right now: a second key, a note played twice, or a rest.
+  // Nothing due right now: the next note played too early, a note played twice, or a rest.
+  // It doesn't use up the next note: that one still waits to be played on time.
   run.extra++;
+  const upcoming = run.notes.find((n) => !n.result);
+  const early = upcoming && upcoming.note.midi === midi && upcoming.beat - pos <= 1.25;
   flashKey(midi, run.test ? 'down' : 'wrong');
-  fb.className = 'feedback bad';
-  fb.textContent = `Extra note: ${midiName(midi)}`;
+  fb.className = early ? 'feedback warn' : 'feedback bad';
+  fb.textContent = early ? 'Too early' : `Extra note: ${midiName(midi)}`;
 }
 
 function finish() {

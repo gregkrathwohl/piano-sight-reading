@@ -73,7 +73,7 @@ progress.read.speed ??= 'normal';
 // The key's chords during the count-in: 'off', 'soft' or 'medium' (was on/off).
 progress.read.hearKey = progress.read.hearKey === false ? 'off' : progress.read.hearKey === true ? 'soft' : progress.read.hearKey ?? 'soft';
 progress.read.clickVolume ??= 'medium';
-const CLICK_VOLUMES = { soft: 0.45, medium: 0.7, loud: 1 };
+const CLICK_VOLUMES = { soft: 0.25, medium: 0.6, loud: 1 };
 setClickVolume(CLICK_VOLUMES[progress.read.clickVolume] ?? 0.7);
 progress.tests ??= { right: {}, left: {} }; // best test stars by level number
 // Stars used to need two to pass; now one star passes. Old stars shift down one
@@ -381,7 +381,19 @@ function showResults({ stars, title, stats }) {
   const canNext = game.mode === 'read'
     ? game.index < MAX_LEVEL && pathUnlocked(game.level.path, game.index + 1)
     : game.index + 1 < MODES[game.mode].levels.length && unlocked(game.mode, game.index + 1);
-  $('next').classList.toggle('hidden', !canNext);
+  // Not passed this time: the main button is Try again, and the next level shows locked
+  // (still tappable, but not the thing to do next).
+  const passed = stars > 0;
+  const nextExists = game.mode === 'read' ? game.index < MAX_LEVEL : game.index + 1 < MODES[game.mode].levels.length;
+  const showNext = passed ? canNext : nextExists && game.mode === 'read';
+  $('next').className = passed ? 'btn green' : 'ghost';
+  $('next').textContent = passed ? 'Next level' : 'Next level 🔒';
+  $('again').className = passed ? 'btn' : 'btn green';
+  $('again').textContent = passed ? 'Play again' : 'Try again';
+  // Order: the main button first.
+  const box = $('again').parentElement;
+  if (passed) box.prepend($('next')); else { box.prepend($('again')); $('toMenu').before($('next')); }
+  $('next').classList.toggle('hidden', !showNext); // after className, which resets it
   $('openReview').classList.toggle('hidden', !(game.mode === 'read' && game.lastRun?.canReplay));
   // The results sit over the page you just played; Review closes them to look at it.
   $('game').classList.remove('reviewing');
