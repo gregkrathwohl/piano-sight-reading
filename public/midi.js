@@ -80,7 +80,8 @@ export const CLICK_SOUNDS = {
   topNote: { label: 'Top piano key', channel: 0, note: 108, accentNote: 108, velocity: 60, accentVelocity: 90 },
   pianoHigh: { label: 'High piano notes (a fifth higher on 1)', channel: 0, note: 96, accentNote: 103, velocity: 45 },
   pianoTop: { label: 'Very high piano note', channel: 0, note: 105, accentNote: 108, velocity: 50 },
-  drumStick: { label: 'Drum: side stick', channel: 9, note: 37, accentNote: 37, velocity: 80 },
+  // Side stick: quiet on 2, 3 and 4, clearly harder on 1.
+  drumStick: { label: 'Drum: side stick', channel: 9, note: 37, accentNote: 37, velocity: 46, accentVelocity: 85 },
   drumHat: { label: 'Drum: closed hi-hat', channel: 9, note: 42, accentNote: 42, velocity: 80 },
   drumBlock: { label: 'Drum: wood block', channel: 9, note: 77, accentNote: 76, velocity: 90 },
   drumMetronome: { label: 'Drum: metronome click', channel: 9, note: 33, accentNote: 34, velocity: 90 },

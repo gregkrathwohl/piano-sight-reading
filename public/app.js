@@ -683,7 +683,7 @@ for (const id of Object.keys(REVIEW_PLAY)) {
     const wasThis = reviewPlaying() && $(id).textContent.startsWith('■');
     stopPlayback();
     if (wasThis) return;
-    playReview({ which: id === 'reviewMine' ? 'mine' : 'correct', clickOn: $('rvClick').checked, half: $('rvHalf').checked });
+    playReview({ which: id === 'reviewMine' ? 'mine' : 'correct' });
     $(id).textContent = '■ Stop';
     onReviewStop(resetReviewButtons);
   });

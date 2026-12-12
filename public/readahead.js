@@ -2,7 +2,8 @@
 // Layouts:
 //   page:   two lines of music stand still and a cursor moves along them, like sheet music.
 //           While you play one line, the other one is replaced with what comes next.
-//   whole:  the same, with up to four lines (16 bars) on the page at once.
+//   whole:  a whole page of up to four lines (16 bars) that never changes while you play
+//           it. A longer round turns to a fresh page just before the old one runs out.
 //   scroll: the music slides past a fixed line.
 // Notes can be any length (whole to eighth) and lines can have rests and key signatures.
 // Graded on pitch and on when each note starts.
@@ -111,6 +112,7 @@ export function startReadAhead(level, opts) {
     side: clef === 'bass' ? 'left' : 'right',
     lineCount: 0, // lines composed so far
     systems, // page layout: lines on the page at once
+    whole: opts.layout === 'whole' && systems > 2, // turn whole pages instead of rolling lines
     shownLine: systems - 1, // page layout: highest line drawn
     lastFinger: null,
     notes: [], // notes to grade: { beat, dur, note, finger, el, result, window, onTime }
@@ -309,11 +311,10 @@ function layoutLine(events, L, pageLeft, barW) {
 }
 
 function drawPageLine(L) {
-  const sys = $('sys' + (L % run.systems));
-  sys.innerHTML = '';
-  const events = composeLine(L);
   run.anchors = run.anchors || {};
-  if (!events) return;
+  const events = composeLine(L);
+  if (!events) return; // past the end: leave what's there
+  const sys = $('sys' + (L % run.systems));
   const barW = run.pageBarW;
   run.anchors[L] = layoutLine(events, L, run.pageLeft, barW);
   let bars = '';
@@ -452,8 +453,16 @@ function frame() {
   if (run.layout === 'page') {
     const L = Math.max(0, Math.floor(pos / LINE));
     if (run.guide === 'count') lightCount(L, pos);
-    // Once you're under way on a line, the line you just finished turns over to what's next.
-    if (L >= 1 && pos - L * LINE > 0.6 && run.shownLine < L + run.systems - 1) {
+    if (run.whole) {
+      // Turn the page a beat before its last line ends: every line of the next page at once.
+      const next = run.shownLine + 1;
+      if (next * LINE < run.totalBeats && pos >= next * LINE - 1) {
+        for (let k = 0; k < run.systems; k++) $('sys' + k).innerHTML = '';
+        for (let n = next; n < next + run.systems; n++) drawPageLine(n);
+        run.shownLine = next + run.systems - 1;
+      }
+    } else if (L >= 1 && pos - L * LINE > 0.6 && run.shownLine < L + run.systems - 1) {
+      // Once you're under way on a line, the line you just finished turns over to what's next.
       run.shownLine = L + run.systems - 1;
       drawPageLine(run.shownLine);
     }
@@ -670,10 +679,8 @@ function finish() {
 }
 
 // ---------- Review: the whole round on one page, and a replay of what you played ----------
-// Each note keeps the color it got. Blue dots are your key presses, placed where the cursor
-// was when the key went down (a dot left of the note's edge was early), with a line for
-// how long the key stayed down. Red dots are wrong keys. Small numbers under the notes
-// say how early (−) or late (+) each note was, in ms.
+// Each note keeps the color it got (green right, orange off the beat, red wrong or missed),
+// and a wrong key you pressed shows its name where you pressed it.
 let review = null;
 
 // The staff step of a MIDI note, spelled in the level's key where possible.
@@ -709,41 +716,19 @@ export function showReview(data) {
     let g = S.staffLines(clef, 20, STAFF_END) + sig +
       `<line x1="${STAFF_END}" x2="${STAFF_END}" y1="${staffTop}" y2="${staffBottom}" stroke="#333" stroke-width="1.4"/>`;
     for (let b = 1; b < 4; b++) g += barLine(data.pageLeft + b * barW);
-    // Small ticks above the staff where each beat falls.
-    for (let t = 0; t < LINE; t++) {
-      const x = pageCursorX(L, t, anchors).toFixed(1);
-      g += `<line x1="${x}" x2="${x}" y1="${staffTop - 16}" y2="${staffTop - 9}" stroke="#1cb0f6" stroke-width="${t % 4 ? 1 : 2}" opacity=".6"/>`;
-    }
-    for (const e of events) {
-      if (!e.note) continue;
-      const y = S.noteY(clef, e.note.step);
-      // How long the key was held, as a bar through the note.
-      if (e.pressBeat != null) {
-        const x0 = pageCursorX(L, e.pressBeat - L * LINE, anchors);
-        const x1 = pageCursorX(L, Math.min(LINE, (e.releaseBeat ?? data.end) - L * LINE), anchors);
-        g += `<rect x="${x0}" y="${y - 5}" width="${Math.max(4, x1 - x0)}" height="10" rx="5" fill="${e.result === 'hit' ? '#58cc02' : '#ff9600'}" opacity=".3"/>`;
-      }
-      if (Number.isFinite(e.errMs)) {
-        const ms = Math.round(e.errMs);
-        g += `<text x="${e.x}" y="${staffBottom + 30}" text-anchor="middle" class="ms ${Math.abs(ms) <= GREEN_MS ? 'ok' : 'off'}">${ms > 0 ? '+' : ms < 0 ? '−' : ''}${Math.abs(ms)}</text>`;
-      }
-    }
-    // Your presses on this line.
+    // Wrong keys you pressed on this line, by name, drawn over the notes.
+    let wrong = '';
     for (const p of data.presses) {
       if (Math.floor(Math.max(0, p.beat) / LINE) !== L) continue;
+      const right = events.some((e) => e.note && e.note.midi === p.midi && e.pressBeat === p.beat);
+      if (right) continue;
       const step = stepOfMidi(p.midi, level);
       if (step == null) continue;
-      const y = S.noteY(clef, step);
-      const x = pageCursorX(L, p.beat - L * LINE, anchors);
-      const right = events.some((e) => e.note && e.note.midi === p.midi && e.pressBeat === p.beat);
-      const color = right ? '#1cb0f6' : '#d0675f';
-      const x1 = pageCursorX(L, Math.min(LINE, (p.up ?? data.end) - L * LINE), anchors);
-      g += `<line x1="${x}" x2="${Math.max(x, x1)}" y1="${y}" y2="${y}" stroke="${color}" stroke-width="2" opacity=".7"/>` +
-        `<circle cx="${x}" cy="${y}" r="3.6" fill="${color}"/>`;
-      // A wrong key says which key it was.
-      if (!right) g += `<text x="${x}" y="${y - 7}" text-anchor="middle" class="wrongName">${noteLabel(makeNote(step, makeNote(step).midi === p.midi ? 0 : p.midi - makeNote(step).midi))}</text>`;
+      const natural = makeNote(step).midi;
+      const x = pageCursorX(L, p.beat - L * LINE, anchors) + HEAD;
+      wrong += `<text x="${x}" y="${S.noteY(clef, step) + 4}" text-anchor="middle" class="wrongName">${noteLabel(makeNote(step, p.midi - natural))}</text>`;
     }
-    html += `<g transform="translate(0 ${k * vh})">${g}<g class="sysNotes" data-k="${k}"></g></g>`;
+    html += `<g transform="translate(0 ${k * vh})">${g}<g class="sysNotes" data-k="${k}"></g>${wrong}</g>`;
     groups.push(events);
   });
   html += `<g id="rvCursor" display="none"><line x1="0" x2="0" y1="${staffTop - 18}" y2="${staffBottom + 18}" stroke="#1cb0f6" stroke-width="2"/></g>`;
@@ -762,12 +747,12 @@ export function showReview(data) {
 
 // Replay the round, through the piano if it's connected, with the keys lighting up on the
 // keyboard and the cursor moving along. which: 'mine' plays your presses as you played
-// them; 'correct' plays the music as written. Options: a click on each beat, half speed.
-export function playReview({ which = 'mine', clickOn = true, half = false } = {}) {
+// them; 'correct' plays the music as written.
+export function playReview({ which = 'mine' } = {}) {
   if (!review) return;
   stopPlayback();
   const { data, anchors, lines, vh } = review;
-  const spb = data.spb * (half ? 2 : 1);
+  const spb = data.spb;
   const startBeat = -1;
   const t0 = performance.now() + 300 - startBeat * spb;
   const at = (beat) => t0 + beat * spb;
@@ -776,7 +761,6 @@ export function playReview({ which = 'mine', clickOn = true, half = false } = {}
   if (which === 'mine') for (const p of data.presses) queue.push({ beat: p.beat, kind: 'press', p });
   else for (const ev of lines) for (const e of ev) if (e.note) queue.push({ beat: e.beat, kind: 'note', e });
   const lastBeat = Math.min(data.end, lines.length * LINE + Math.floor(lines[0][0].beat / LINE) * LINE);
-  if (clickOn) for (let b = 0; b <= Math.floor(lastBeat); b++) queue.push({ beat: b, kind: 'click' });
   queue.sort((a, b) => a.beat - b.beat);
   let qi = 0;
   const cursor = $('reviewStaff').querySelector('#rvCursor');
@@ -792,8 +776,7 @@ export function playReview({ which = 'mine', clickOn = true, half = false } = {}
       const q = queue[qi++];
       const when = at(q.beat);
       if (when < now - 60) continue;
-      if (q.kind === 'click') click(when, q.beat % 4 === 0);
-      else if (q.kind === 'note') {
+      if (q.kind === 'note') {
         const dur = Math.max(80, q.e.dur * spb * 0.92);
         if (piano) sendNote(q.e.note.midi, { velocity: 70, atMs: when, durMs: dur });
         else chord(when, [q.e.note.midi], dur);
