@@ -293,7 +293,7 @@ function finishRead(r) {
   let stars = 0;
   if (r.beats >= 16 && r.total >= 4) stars = readStars(notes, rhythm);
   if (r.beats >= 16 && r.total >= 4) {
-    progress.history.push({ t: Date.now(), path: game.level.path, n: game.index, notes, rhythm, stars, v: 2, test: game.test || undefined });
+    progress.history.push({ t: Date.now(), path: game.level.path, n: game.index, notes, rhythm, stars, v: 2, test: game.test || undefined, warmup: game.warmup || undefined });
     if (game.test && stars > (progress.tests[game.level.path][game.index] || 0)) progress.tests[game.level.path][game.index] = stars;
     if (progress.history.length > 1000) progress.history.splice(0, progress.history.length - 1000);
     saveProgress();
@@ -302,6 +302,7 @@ function finishRead(r) {
     stars,
     title:
       !(r.beats >= 16 && r.total >= 4) ? 'Too short to score' :
+      game.warmup ? (Math.min(notes, rhythm) >= 90 ? 'Nicely warmed up' : 'Warming up') :
       game.test ? (stars ? `${MEDALS[stars]} ${MEDAL_NAMES[stars]} medal!` : 'No medal yet') :
       notes === 100 && rhythm === 100 ? 'Perfect!' :
       stars === 3 ? 'Excellent!' : stars === 2 ? 'Great!' : stars === 1 ? 'Level passed!' : 'Keep practicing',
@@ -317,26 +318,30 @@ function finishRead(r) {
 // index: level index for note-by-note, level number (from 1) for read ahead.
 // Shows the level's intro card first, unless skipIntro (Play again).
 // test: play it with no helpers (no finger numbers, no colors or messages), graded at the end.
-function startLevel(mode, index, skipIntro = false, test = false) {
+// warmup: a 16-bar round of an easier level that saves no stars and doesn't move you on.
+function startLevel(mode, index, skipIntro = false, test = false, warmup = false) {
   let level = MODES[mode].levels?.[index];
   if (mode === 'read') {
     const base = levelFor(progress.read.path, index);
     level = { ...base, bpm: Math.round(base.bpm * (SPEEDS[progress.read.speed] || SPEEDS.normal).x) };
-    progress.read.pick[base.path] = index;
-    saveProgress();
+    if (!warmup) {
+      progress.read.pick[base.path] = index;
+      saveProgress();
+    }
   }
   let length = lengthValue(modeState(mode).length);
   if (test && length === Infinity) length = 8; // a test has an end
-  game = { mode, index, level, length, test };
+  if (warmup) length = 16;
+  game = { mode, index, level, length, test, warmup };
   $('levelName').textContent = mode === 'read'
-    ? `${test ? '🏆 Test · ' : ''}${level.path === 'left' ? 'Bass' : 'Treble'} · Level ${index} · ${level.title}`
+    ? `${test ? '🏆 Test · ' : warmup ? '🔥 Warm-up · ' : ''}${level.path === 'left' ? 'Bass' : 'Treble'} · Level ${index} · ${level.title}`
     : `${index + 1}. ${level.title}`;
   $('feedback').innerHTML = '&nbsp;';
   $('feedback').className = 'feedback';
   if (!skipIntro) {
     $('introNum').textContent = mode === 'read' ? `${level.path === 'left' ? 'Bass' : 'Treble'} · Level ${index}` : `Level ${index + 1}`;
-    $('introTitle').textContent = test ? `Test: ${level.title}` : level.title;
-    $('introNew').textContent = test ? 'No helpers this time' : level.desc;
+    $('introTitle').textContent = test ? `Test: ${level.title}` : warmup ? `Warm-up: ${level.title}` : level.title;
+    $('introNew').textContent = test ? 'No helpers this time' : warmup ? `A few levels back, to get your hands going. Scores here don't change your stars.` : level.desc;
     const tip = test
       ? 'No finger numbers, no green or red, no hold bars. Just read and play, and keep going if you slip. You\'ll see how you did at the end. Bronze passes.'
       : level.tip;
@@ -364,6 +369,7 @@ function beginRound() {
 }
 
 function showResults({ stars, title, stats }) {
+  if (game.warmup) return showWarmupResults(title, stats);
   // Practice earns stars; a test earns a medal (saved in finishRead) instead.
   const st = game.test ? { stars: {} } : game.mode === 'read' ? { stars: progress.paths[game.level.path] } : modeState(game.mode);
   if (stars > (st.stars[game.index] || 0)) {
@@ -396,6 +402,24 @@ function showResults({ stars, title, stats }) {
   $('next').classList.toggle('hidden', !showNext); // after className, which resets it
   $('openReview').classList.toggle('hidden', !(game.mode === 'read' && game.lastRun?.canReplay));
   // The results sit over the page you just played; Review closes them to look at it.
+  $('game').classList.remove('reviewing');
+  $('results').classList.remove('hidden');
+}
+
+// A warm-up shows its scores but no stars, then offers another go or your real level.
+function showWarmupResults(title, stats) {
+  $('stars').textContent = '🔥';
+  $('resultTitle').textContent = title;
+  $('resultStats').innerHTML = stats.map(([v, label]) => `<div><b>${v}</b><span>${label}</span></div>`).join('');
+  const real = game.realLevel;
+  $('again').className = 'btn green';
+  $('again').textContent = 'Keep warming up';
+  $('next').className = 'btn';
+  $('next').textContent = real ? `Play level ${real}` : 'Play your level';
+  const box = $('again').parentElement;
+  box.prepend($('again'));
+  $('again').after($('next'));
+  $('openReview').classList.toggle('hidden', !game.lastRun?.canReplay);
   $('game').classList.remove('reviewing');
   $('results').classList.remove('hidden');
 }
@@ -507,9 +531,18 @@ function renderPath() {
     : '🏆 Take the test';
   $('testBtn').classList.toggle('passed', medal > 0);
   $('testBtn').onclick = () => startLevel('read', n, false, true);
+  $('warmBtn').onclick = () => { startLevel('read', warmupLevel(path, n), false, false, true); game.realLevel = n; };
   $('allLevels').onclick = () => renderSyllabus();
 
   renderProgress(path);
+}
+
+// Warm-up level: a few back from where you are, further if it's been a while.
+function warmupLevel(path, n) {
+  const last = progress.history.filter((h) => h.path === path).at(-1)?.t ?? 0;
+  const days = (Date.now() - last) / 864e5;
+  const back = days < 2 ? 3 : days < 7 ? 5 : 8;
+  return Math.max(1, n - back);
 }
 
 // Every level on this path, in sections: stars from practice, medals from tests.
@@ -720,7 +753,11 @@ function backToResults() {
   $('results').classList.remove('hidden');
 }
 $('reviewDone').addEventListener('click', backToResults);
-$('again').addEventListener('click', () => startLevel(game.mode, game.index, true, game.test));
+$('again').addEventListener('click', () => {
+  const real = game.realLevel;
+  startLevel(game.mode, game.index, true, game.test, game.warmup);
+  game.realLevel = real;
+});
 $('introBack').addEventListener('click', renderMenu);
 $('sylBack').addEventListener('click', renderMenu);
 $('openCheck').addEventListener('click', () => {
@@ -740,7 +777,7 @@ $('checkStart').addEventListener('click', () => {
     postReport({ time: new Date().toISOString(), ...result, userAgent: navigator.userAgent }, (t) => { $('checkSent').textContent = t; });
   });
 });
-$('next').addEventListener('click', () => startLevel(game.mode, game.index + 1));
+$('next').addEventListener('click', () => (game.warmup ? startLevel('read', game.realLevel ?? highestUnlocked(game.level.path)) : startLevel(game.mode, game.index + 1)));
 
 // ---------- Piano ----------
 initMIDI(
