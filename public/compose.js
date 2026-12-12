@@ -57,7 +57,10 @@ function parseRhythm(pattern) {
 
 // level: from curriculum.levelFor. Returns nextLine() -> events for 16 beats:
 // [{ t, dur, note (or null for a rest), beam }]. Beam ids pair up eighth notes.
-export function lineComposer(level) {
+// bars: how long the round is (a multiple of 4, or Infinity). A finite round ends with a
+// small finale: the two bars before the last cadence are a little busier, and the rest a
+// little calmer, so the round as a whole is no harder.
+export function lineComposer(level, bars = Infinity) {
   const lo = level.lo - level.tonicStep; // range in degrees
   const hi = level.hi - level.tonicStep;
   const center = (lo + hi) / 2;
@@ -81,10 +84,17 @@ export function lineComposer(level) {
   // near the level's target, so one round isn't all half notes and the next all eighths.
   const noteCount = (pattern) => parseRhythm(pattern).filter((e) => !e.rest).length;
   const target = level.busy ?? level.patterns.reduce((a, p) => a + noteCount(p), 0) / level.patterns.length;
+  const lines = bars / 4;
+  const picked = lines * 3; // bars whose rhythm is picked; each line's last bar is a cadence
+  const FINALE = 1.5; // extra notes per finale bar
+  const finale = Number.isFinite(lines) && lines >= 2;
+  const calm = finale ? (FINALE * 2) / (picked - 2) : 0;
+  // Notes wanted by the end of picked bar k (0-based); the last two picked bars are the finale.
+  const goal = (k) => target * (k + 1) - calm * Math.min(k + 1, picked - 2) + (finale ? FINALE * Math.max(0, k + 3 - picked) : 0);
   let barsSoFar = 0;
   let notesSoFar = 0;
   function pickPattern() {
-    const want = target * (barsSoFar + 1) - notesSoFar; // what this bar needs to get back on track
+    const want = goal(barsSoFar) - notesSoFar; // what this bar needs to stay on track
     const weights = level.patterns.map((p) => Math.exp(-((noteCount(p) - want) ** 2) / 2));
     let r = Math.random() * weights.reduce((a, b) => a + b, 0);
     for (let i = 0; i < weights.length; i++) if ((r -= weights[i]) <= 0) return level.patterns[i];
@@ -219,14 +229,17 @@ export function lineComposer(level) {
 
   return function nextLine() {
     const answer = lineNo % 2 === 1 && question;
+    const last = finale && lineNo === lines - 1;
     let prog, rhythms;
     if (answer) {
       prog = [question.prog[0], question.prog[1], ...pick(mode.answerEnds)];
       countBar(question.rhythms[0]);
-      countBar(question.rhythms[1]);
+      // On the last line the answer keeps only the question's first bar, so both finale bars are new.
+      const r2 = last ? pickPattern() : question.rhythms[1];
+      countBar(r2);
       const r3 = pickPattern();
       countBar(r3);
-      rhythms = [question.rhythms[0], question.rhythms[1], r3, pick(level.cadences)];
+      rhythms = [question.rhythms[0], r2, r3, pick(level.cadences)];
     } else {
       prog = pick(mode.questions);
       const r1 = pickPattern();
@@ -242,7 +255,7 @@ export function lineComposer(level) {
     const bars = [];
     for (let b = 0; b < 4; b++) {
       let degs = null;
-      if (answer && b < 2) {
+      if (answer && b < 2 && rhythms[b] === question.rhythms[b]) {
         // The answer opens with the question's motif, note for note.
         degs = question.bars[b];
         const real = degs.filter((d) => d !== null);

@@ -113,7 +113,7 @@ export function startReadAhead(level, opts) {
     level, bars, spb, onFinish, clickMode, fingers: fingers && !test, layout, dots, test, vh, keyCount, sigX, pageLeft,
     pageBarW: (STAFF_END - pageLeft) / 4,
     totalBeats: bars * 4,
-    nextLine: lineComposer(level),
+    nextLine: lineComposer(level, bars),
     side: clef === 'bass' ? 'left' : 'right',
     lineCount: 0, // lines composed so far
     systems, // page layout: lines on the page at once
