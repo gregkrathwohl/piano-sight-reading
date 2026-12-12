@@ -87,6 +87,7 @@ function keyChords(level) {
 }
 
 // level: from curriculum.levelFor. onFinish(stats) runs when the round ends.
+// hearKey: 'off', 'soft' or 'medium' (how loud the key's chords are).
 // bars: number of 4-beat bars, or Infinity. clickMode: 'tablet', 'piano', 'both' or 'off'.
 // fingers: show finger numbers. layout: 'page', 'whole' or 'scroll'. dots: show the beat dots.
 export function startReadAhead(level, opts) {
@@ -95,6 +96,7 @@ export function startReadAhead(level, opts) {
   const systems = opts.layout === 'whole' ? Math.max(2, Math.min(4, Math.ceil(bars / 4))) : 2;
   const layout = opts.layout === 'whole' ? 'page' : opts.layout ?? 'page';
   stopReadAhead();
+  stopReplay();
   resetMidiTimingStats();
   audioCtx(); // unlock sound inside the tap that started the round
   const spb = 60000 / level.bpm;
@@ -112,6 +114,7 @@ export function startReadAhead(level, opts) {
     side: clef === 'bass' ? 'left' : 'right',
     lineCount: 0, // lines composed so far
     systems, // page layout: lines on the page at once
+    slotLine: [], // page layout: which line each system shows
     whole: opts.layout === 'whole' && systems > 2, // turn whole pages instead of rolling lines
     shownLine: systems - 1, // page layout: highest line drawn
     lastFinger: null,
@@ -120,7 +123,8 @@ export function startReadAhead(level, opts) {
     lastPianoClick: -COUNT_IN - 1,
     lastTabletClick: -COUNT_IN - 1,
     countLit: null,
-    keyChords: hearKey ? keyChords(level) : [],
+    keyChords: hearKey && hearKey !== 'off' ? keyChords(level) : [],
+    chordLoud: hearKey === 'medium', // 'soft' or 'medium'
     lastChord: -1,
     timing: [], // each right note: { beat, errMs } (negative = early)
     hits: 0, onTime: 0, judged: 0, extra: 0,
@@ -315,6 +319,7 @@ function drawPageLine(L) {
   const events = composeLine(L);
   if (!events) return; // past the end: leave what's there
   const sys = $('sys' + (L % run.systems));
+  run.slotLine[L % run.systems] = L;
   const barW = run.pageBarW;
   run.anchors[L] = layoutLine(events, L, run.pageLeft, barW);
   let bars = '';
@@ -446,8 +451,9 @@ function frame() {
     if (stale(i - COUNT_IN)) continue;
     const at = run.startMs + (i - COUNT_IN) * run.spb;
     const durMs = run.spb * 0.85;
-    if (viaPiano) for (const m of run.keyChords[i]) sendNote(m, { velocity: i === 3 ? 58 : 48, atMs: at, durMs });
-    else chord(at, run.keyChords[i], durMs);
+    const vel = (run.chordLoud ? 46 : 32) + (i === 3 ? 8 : 0); // the last chord a little fuller
+    if (viaPiano) for (const m of run.keyChords[i]) sendNote(m, { velocity: vel, atMs: at, durMs });
+    else chord(at, run.keyChords[i], durMs, run.chordLoud ? 0.1 : 0.06);
   }
 
   if (run.layout === 'page') {
@@ -457,7 +463,7 @@ function frame() {
       // Turn the page a beat before its last line ends: every line of the next page at once.
       const next = run.shownLine + 1;
       if (next * LINE < run.totalBeats && pos >= next * LINE - 1) {
-        for (let k = 0; k < run.systems; k++) $('sys' + k).innerHTML = '';
+        for (let k = 0; k < run.systems; k++) { $('sys' + k).innerHTML = ''; run.slotLine[k] = -1; }
         for (let n = next; n < next + run.systems; n++) drawPageLine(n);
         run.shownLine = next + run.systems - 1;
       }
@@ -647,6 +653,7 @@ export function readAheadNote(midi, timeMs) {
 function finish() {
   const r = run;
   stopReadAhead();
+  lastRound = r; // for the replay, on the page as you left it
   // Average signed offset: tells a steady delay (always late) apart from unsteady timing.
   const avgOff = r.offsets.length ? r.offsets.reduce((a, b) => a + b, 0) / r.offsets.length : 0;
   // Rhythm: each right note scores for timing; long notes also for how well they were held.
@@ -671,153 +678,80 @@ function finish() {
     midi: midiTimingStats(),
     rhythm,
     missed: r.missed,
-    review: {
-      level: r.level, spb: r.spb, end, fingers: r.fingers, keyCount: r.keyCount, sigX: r.sigX, pageLeft: r.pageLeft,
-      lines: r.lines.filter(Boolean), presses: r.presses,
-    },
+    canReplay: r.presses.length > 0,
   });
 }
 
-// ---------- Review: the whole round on one page, and a replay of what you played ----------
-// Each note keeps the color it got (green right, orange off the beat, red wrong or missed),
-// and a wrong key you pressed shows its name where you pressed it.
-let review = null;
+// ---------- Replay: the round you just played, on the page as you left it ----------
+// Plays through the piano if it's connected, with the keys lighting up and the cursor moving
+// along whichever lines are still on the page. which: 'mine' plays your presses as you
+// played them; 'correct' plays the music as written.
+let lastRound = null;
+let replay = null;
 
-// The staff step of a MIDI note, spelled in the level's key where possible.
-function stepOfMidi(midi, level) {
-  for (let step = Math.floor(midi / 12) * 7 - 14; step < Math.floor(midi / 12) * 7 + 7; step++) {
-    if (makeNote(step, level.keyAcc[((step % 7) + 7) % 7]).midi === midi) return step;
-  }
-  for (let step = Math.floor(midi / 12) * 7 - 14; step < Math.floor(midi / 12) * 7 + 7; step++) {
-    if (makeNote(step, 0).midi === midi || makeNote(step, 1).midi === midi) return step;
-  }
-  return null;
-}
-
-export function showReview(data) {
-  stopReview();
-  const { level } = data;
-  const clef = level.clef;
-  const [vy, vh] = S.VIEW_Y[clef];
-  const lines = data.lines.filter((ev) => ev.length && ev[0].beat - (ev[0].beat % LINE) < data.end + 0.5);
-  const barW = (STAFF_END - data.pageLeft) / 4;
-  const anchors = {};
-  const [staffTop, staffBottom] = staffSpan(clef);
-  const sig = S.keySignature(clef, data.keyCount, data.sigX).html;
-  const prevRun = run;
-  run = { level, fingers: data.fingers }; // what drawEvents and barLine need
-  const svg = $('reviewStaff');
-  svg.setAttribute('viewBox', `0 ${vy} ${PAGE_W} ${vh * lines.length}`);
-  let html = '';
-  const groups = [];
-  lines.forEach((events, k) => {
-    const L = Math.floor(events[0].beat / LINE);
-    anchors[L] = layoutLine(events, L, data.pageLeft, barW);
-    let g = S.staffLines(clef, 20, STAFF_END) + sig +
-      `<line x1="${STAFF_END}" x2="${STAFF_END}" y1="${staffTop}" y2="${staffBottom}" stroke="#333" stroke-width="1.4"/>`;
-    for (let b = 1; b < 4; b++) g += barLine(data.pageLeft + b * barW);
-    // Wrong keys you pressed on this line, by name, drawn over the notes.
-    let wrong = '';
-    for (const p of data.presses) {
-      if (Math.floor(Math.max(0, p.beat) / LINE) !== L) continue;
-      const right = events.some((e) => e.note && e.note.midi === p.midi && e.pressBeat === p.beat);
-      if (right) continue;
-      const step = stepOfMidi(p.midi, level);
-      if (step == null) continue;
-      const natural = makeNote(step).midi;
-      const x = pageCursorX(L, p.beat - L * LINE, anchors) + HEAD;
-      wrong += `<text x="${x}" y="${S.noteY(clef, step) + 4}" text-anchor="middle" class="wrongName">${noteLabel(makeNote(step, p.midi - natural))}</text>`;
-    }
-    html += `<g transform="translate(0 ${k * vh})">${g}<g class="sysNotes" data-k="${k}"></g>${wrong}</g>`;
-    groups.push(events);
-  });
-  html += `<g id="rvCursor" display="none"><line x1="0" x2="0" y1="${staffTop - 18}" y2="${staffBottom + 18}" stroke="#1cb0f6" stroke-width="2"/></g>`;
-  svg.innerHTML = html;
-  groups.forEach((events, k) => {
-    const sys = svg.querySelector(`.sysNotes[data-k="${k}"]`);
-    for (const gEl of drawEvents(events, (e) => e.x)) {
-      const e = events.find((ev) => ev.el === gEl);
-      if (e?.result) gEl.style.color = COLORS[e.result];
-      sys.appendChild(gEl);
-    }
-  });
-  run = prevRun;
-  review = { data, anchors, lines, vh, raf: 0, playing: false };
-}
-
-// Replay the round, through the piano if it's connected, with the keys lighting up on the
-// keyboard and the cursor moving along. which: 'mine' plays your presses as you played
-// them; 'correct' plays the music as written.
-export function playReview({ which = 'mine' } = {}) {
-  if (!review) return;
-  stopPlayback();
-  const { data, anchors, lines, vh } = review;
-  const spb = data.spb;
-  const startBeat = -1;
-  const t0 = performance.now() + 300 - startBeat * spb;
+export function playReplay(which = 'mine') {
+  const r = lastRound;
+  if (!r) return false;
+  stopReplay();
+  const lines = r.lines.filter(Boolean);
+  const spb = r.spb;
+  const end = Math.min(r.totalBeats, Math.max(...lines.map((ev) => ev[0].beat - (ev[0].beat % LINE) + LINE)));
+  const t0 = performance.now() + 400;
   const at = (beat) => t0 + beat * spb;
   const piano = hasOutput();
   const queue = [];
-  if (which === 'mine') for (const p of data.presses) queue.push({ beat: p.beat, kind: 'press', p });
-  else for (const ev of lines) for (const e of ev) if (e.note) queue.push({ beat: e.beat, kind: 'note', e });
-  const lastBeat = Math.min(data.end, lines.length * LINE + Math.floor(lines[0][0].beat / LINE) * LINE);
+  if (which === 'mine') for (const p of r.presses) queue.push({ beat: p.beat, midi: p.midi, dur: (p.up ?? p.beat + 0.5) - p.beat });
+  else for (const ev of lines) for (const e of ev) if (e.note) queue.push({ beat: e.beat, midi: e.note.midi, dur: e.dur * 0.92 });
   queue.sort((a, b) => a.beat - b.beat);
+  const lastBeat = Math.max(end, ...queue.map((q) => q.beat + q.dur));
+  const cursor = $('raCursor');
+  const saved = { transform: cursor?.getAttribute('transform'), display: cursor?.getAttribute('display') };
   let qi = 0;
-  const cursor = $('reviewStaff').querySelector('#rvCursor');
-  cursor.removeAttribute('display');
-  const firstL = Math.floor(lines[0][0].beat / LINE);
-  const wrap = $('reviewWrap');
-  review.playing = true;
+  replay = { raf: 0, onStop: null, cursor, saved };
+  $('game').classList.add('replaying');
   const step = () => {
-    if (!review?.playing) return;
+    if (!replay) return;
     const now = performance.now();
-    const pos = (now - t0) / spb;
     while (qi < queue.length && at(queue[qi].beat) <= now + (piano ? 25 : 200)) {
       const q = queue[qi++];
       const when = at(q.beat);
       if (when < now - 60) continue;
-      if (q.kind === 'note') {
-        const dur = Math.max(80, q.e.dur * spb * 0.92);
-        if (piano) sendNote(q.e.note.midi, { velocity: 70, atMs: when, durMs: dur });
-        else chord(when, [q.e.note.midi], dur);
-        setTimeout(() => flashKey(q.e.note.midi, 'right'), Math.max(0, when - now));
-      }
-      else {
-        const dur = Math.max(80, ((q.p.up ?? q.p.beat + 0.5) - q.p.beat) * spb);
-        if (piano) sendNote(q.p.midi, { velocity: 70, atMs: when, durMs: dur });
-        else chord(when, [q.p.midi], dur);
-        const right = lines.some((ev) => ev.some((e) => e.note && e.note.midi === q.p.midi && e.pressBeat === q.p.beat));
-        setTimeout(() => flashKey(q.p.midi, right ? 'right' : 'wrong'), Math.max(0, when - now));
-      }
+      const durMs = Math.max(80, q.dur * spb);
+      if (piano) sendNote(q.midi, { velocity: 70, atMs: when, durMs });
+      else chord(when, [q.midi], durMs);
+      const right = which === 'correct' || r.notes.some((n) => n.note.midi === q.midi && n.pressBeat === q.beat);
+      setTimeout(() => flashKey(q.midi, right ? 'right' : 'wrong'), Math.max(0, when - now));
     }
-    const L = Math.max(firstL, Math.floor(Math.max(0, pos) / LINE));
-    const k = L - firstL;
-    if (k >= lines.length || pos > lastBeat + 1) { stopPlayback(); return; }
-    const x = pageCursorX(L, pos - L * LINE, anchors);
-    cursor.setAttribute('transform', `translate(${x} ${k * vh})`);
-    // Keep the line being played in view.
-    const svgEl = $('reviewStaff');
-    const lineH = svgEl.clientHeight / lines.length;
-    const want = k * lineH - 20;
-    if (Math.abs(wrap.scrollTop - want) > lineH * 0.6) wrap.scrollTop = want;
-    review.raf = requestAnimationFrame(step);
+    const pos = (now - t0) / spb;
+    if (pos > lastBeat + 0.5) { stopReplay(); return; }
+    // The cursor, on the page layout, while the line being played is still showing.
+    if (cursor && r.layout === 'page') {
+      const L = Math.max(0, Math.floor(pos / LINE));
+      const slot = L % r.systems;
+      if (r.slotLine[slot] === L && pos >= -0.5) {
+        cursor.removeAttribute('display');
+        cursor.setAttribute('transform', `translate(${pageCursorX(L, pos - L * LINE, r.anchors)} ${slot * r.vh})`);
+      } else cursor.setAttribute('display', 'none');
+    }
+    replay.raf = requestAnimationFrame(step);
   };
-  review.raf = requestAnimationFrame(step);
+  replay.raf = requestAnimationFrame(step);
   return true;
 }
 
-export function stopPlayback() {
-  if (!review) return;
-  review.playing = false;
-  cancelAnimationFrame(review.raf);
-  $('reviewStaff').querySelector('#rvCursor')?.setAttribute('display', 'none');
-  review.onStop?.();
+export function stopReplay() {
+  if (!replay) return;
+  const { cursor, saved, onStop } = replay;
+  cancelAnimationFrame(replay.raf);
+  replay = null;
+  $('game').classList.remove('replaying');
+  // Put the cursor back where the round left it.
+  if (cursor) {
+    if (saved.transform) cursor.setAttribute('transform', saved.transform);
+    if (saved.display) cursor.setAttribute('display', saved.display); else cursor.removeAttribute('display');
+  }
+  onStop?.();
 }
 
-export function stopReview() {
-  stopPlayback();
-  review = null;
-}
-
-export const onReviewStop = (fn) => { if (review) review.onStop = fn; };
-export const reviewPlaying = () => !!review?.playing;
+export const onReplayStop = (fn) => { if (replay) replay.onStop = fn; };
+export const replayPlaying = () => !!replay;

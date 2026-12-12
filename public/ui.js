@@ -1,9 +1,11 @@
 // Shared screen helpers, sound, and the on-screen keyboard.
 import { SEMITONES, stepOf } from './notes.js?v=dev';
+import { getClickVolume } from './midi.js?v=dev';
 
 export const $ = (id) => document.getElementById(id);
 export const show = (id) => {
   for (const s of document.querySelectorAll('.screen')) s.classList.toggle('hidden', s.id !== id);
+  for (const o of document.querySelectorAll('.overlay')) o.classList.add('hidden');
 };
 export const starText = (n) => '★'.repeat(n) + '☆'.repeat(3 - n);
 
@@ -41,7 +43,7 @@ export function click(atMs, accent) {
   osc.type = 'square';
   osc.frequency.value = accent ? 1600 : 1000;
   gain.gain.setValueAtTime(0.0001, t);
-  gain.gain.exponentialRampToValueAtTime(accent ? 0.18 : 0.1, t + 0.002);
+  gain.gain.exponentialRampToValueAtTime((accent ? 0.22 : 0.12) * getClickVolume(), t + 0.002);
   gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
   osc.connect(gain).connect(ctx.destination);
   osc.start(t);
@@ -49,7 +51,7 @@ export function click(atMs, accent) {
 }
 
 // A soft chord heard at `atMs`, for playing the key before a round when there's no piano.
-export function chord(atMs, midis, durMs) {
+export function chord(atMs, midis, durMs, level = 0.12) {
   const ctx = audioCtx();
   const latency = ctx.outputLatency || ctx.baseLatency || 0;
   const t = Math.max(ctx.currentTime, ctx.currentTime + (atMs - performance.now()) / 1000 - latency);
@@ -60,7 +62,7 @@ export function chord(atMs, midis, durMs) {
     osc.type = 'triangle';
     osc.frequency.value = 440 * Math.pow(2, (m - 69) / 12);
     gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(0.12, t + 0.01);
+    gain.gain.exponentialRampToValueAtTime(level, t + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.0001, end);
     osc.connect(gain).connect(ctx.destination);
     osc.start(t);

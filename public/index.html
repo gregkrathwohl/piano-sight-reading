@@ -48,6 +48,7 @@
     <details class="card settings">
       <summary>⚙️ Settings</summary>
       <div class="row" id="clickRow"><span class="label">Metronome</span><div id="clicks" class="seg small"></div></div>
+      <div class="row" id="clickVolRow"><span class="label">Metronome volume</span><div id="clickVols" class="seg small"></div></div>
       <div class="row" id="pianoSoundRow"><span class="label">Piano click sound</span><div id="pianoSounds" class="seg small"></div></div>
       <div class="row" id="layoutRow"><span class="label">Music</span><div id="layouts" class="seg small"></div></div>
       <div class="row" id="hearKeyRow"><span class="label">Hear the key before playing</span><div id="hearKeys" class="seg small"></div></div>
@@ -71,27 +72,17 @@
     </div>
   </header>
   <div class="bar"><div id="bar"></div></div>
+  <div class="reviewBar">
+    <button id="reviewMine" class="btn green small">▶ Hear mine</button>
+    <button id="reviewRight" class="btn blue small">▶ Hear it right</button>
+    <button id="reviewDone" class="btn small">Results</button>
+  </div>
   <div class="staffWrap"><svg id="staff" xmlns="http://www.w3.org/2000/svg"></svg></div>
   <div id="beats" class="count hidden"><span>1</span><span>+</span><span>2</span><span>+</span><span>3</span><span>+</span><span>4</span><span>+</span></div>
   <div id="feedback" class="feedback">&nbsp;</div>
   <div id="keyboard" class="keyboard"></div>
 </section>
 
-<!-- Review: the whole round on one page, and a replay -->
-<section id="review" class="screen hidden">
-  <header class="top">
-    <button id="reviewBack" class="ghost quit">✕</button>
-    <div class="levelName">Review</div>
-    <div></div>
-  </header>
-  <div class="reviewControls">
-    <button id="reviewMine" class="btn green small">▶ Hear mine</button>
-    <button id="reviewRight" class="btn blue small">▶ Hear it right</button>
-  </div>
-  <p class="reviewLegend"><span class="dot green"></span> right &nbsp; <span class="dot orange"></span> off the beat &nbsp; <span class="dot red"></span> wrong or missed</p>
-  <div id="reviewWrap" class="reviewWrap"><svg id="reviewStaff" xmlns="http://www.w3.org/2000/svg"></svg></div>
-  <div id="reviewKeys"></div>
-</section>
 
 <!-- Timing check: play middle C on every click -->
 <section id="check" class="screen hidden">
@@ -136,7 +127,7 @@
 </section>
 
 <!-- Round results -->
-<section id="results" class="screen hidden">
+<section id="results" class="overlay hidden">
   <div class="resultsCard">
     <div id="stars" class="stars"></div>
     <h2 id="resultTitle"></h2>

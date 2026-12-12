@@ -82,8 +82,11 @@ export const CLICK_SOUNDS = {
   pianoTop: { label: 'Very high piano note', channel: 0, note: 105, accentNote: 108, velocity: 50 },
   // Side stick: quiet on 2, 3 and 4, clearly harder on 1.
   drumStick: { label: 'Drum: side stick', channel: 9, note: 37, accentNote: 37, velocity: 46, accentVelocity: 85 },
-  drumHat: { label: 'Drum: closed hi-hat', channel: 9, note: 42, accentNote: 42, velocity: 80 },
-  drumBlock: { label: 'Drum: wood block', channel: 9, note: 77, accentNote: 76, velocity: 90 },
+  drumHat: { label: 'Drum: closed hi-hat', channel: 9, note: 42, accentNote: 42, velocity: 46, accentVelocity: 85 },
+  // Wood block: the higher block on 1.
+  drumBlock: { label: 'Drum: wood block', channel: 9, note: 77, accentNote: 76, velocity: 50, accentVelocity: 80 },
+  drumClaves: { label: 'Drum: claves', channel: 9, note: 75, accentNote: 75, velocity: 46, accentVelocity: 85 },
+  drumCowbell: { label: 'Drum: cowbell', channel: 9, note: 56, accentNote: 56, velocity: 40, accentVelocity: 75 },
   drumMetronome: { label: 'Drum: metronome click', channel: 9, note: 33, accentNote: 34, velocity: 90 },
 };
 CLICK_SOUNDS.xgKitStick = { label: 'Drum kit (bank 127): side stick', channel: 9, bank: 127, program: 0, note: 37, accentNote: 37, velocity: 85 };
@@ -120,12 +123,16 @@ export function prepareClick(sound = chosenClick()) {
   if (sound.program !== undefined) setVoice(sound.channel, sound.program, sound.bank || 0);
 }
 
+// How loud the click is, from the Metronome volume setting (1 = the sound's own level).
+let clickVolume = 0.8;
+export const setClickVolume = (v) => { clickVolume = v; };
+export const getClickVolume = () => clickVolume;
+
 // One metronome click through the piano.
 export function pianoClick(atMs, accent, sound = chosenClick()) {
   return sendNote(accent ? sound.accentNote : sound.note, {
     channel: sound.channel,
-    // A touch quieter than the sound's own level, so the click sits under your playing.
-    velocity: Math.round(0.8 * (accent ? sound.accentVelocity ?? Math.min(127, sound.velocity + 25) : sound.velocity)),
+    velocity: Math.max(1, Math.round(clickVolume * (accent ? sound.accentVelocity ?? Math.min(127, sound.velocity + 25) : sound.velocity))),
     atMs,
     durMs: 60,
   });

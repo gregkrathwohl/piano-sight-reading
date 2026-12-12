@@ -1,10 +1,10 @@
-import { initMIDI, midiName, CLICK_KEY, chosenClick, CLICK_SOUNDS, sendNote } from './midi.js?v=dev';
+import { initMIDI, midiName, CLICK_KEY, chosenClick, CLICK_SOUNDS, sendNote, pianoClick, setClickVolume } from './midi.js?v=dev';
 import { $, show, starText, buildKeyboard, flashKey } from './ui.js?v=dev';
 import * as S from './staff.js?v=dev';
 import { noteLabel, randomNote, fingerFor, LETTERS } from './notes.js?v=dev';
 import { levelFor, MAX_LEVEL, migrateLevelV3 } from './curriculum.js?v=dev';
 import { startCheck, stopCheck, checkNote, checkRunning } from './check.js?v=dev';
-import { startReadAhead, stopReadAhead, quitReadAhead, readAheadNote, readAheadRelease, readAheadRunning, showReview, playReview, stopPlayback, stopReview, onReviewStop, reviewPlaying } from './readahead.js?v=dev';
+import { startReadAhead, stopReadAhead, quitReadAhead, readAheadNote, readAheadRelease, readAheadRunning, playReplay, stopReplay, onReplayStop, replayPlaying } from './readahead.js?v=dev';
 
 // ---------- Modes and levels ----------
 // Hand-position advice shown above the staff, plus five-finger positions for finger numbers.
@@ -70,7 +70,11 @@ progress.read.path ??= 'right';
 progress.paths ??= { right: {}, left: {} }; // stars by level number
 progress.read.pick ??= {}; // level chosen in the dropdown, by path
 progress.read.speed ??= 'normal';
-progress.read.hearKey ??= true; // play the key's chords during the count-in
+// The key's chords during the count-in: 'off', 'soft' or 'medium' (was on/off).
+progress.read.hearKey = progress.read.hearKey === false ? 'off' : progress.read.hearKey === true ? 'soft' : progress.read.hearKey ?? 'soft';
+progress.read.clickVolume ??= 'medium';
+const CLICK_VOLUMES = { soft: 0.45, medium: 0.7, loud: 1 };
+setClickVolume(CLICK_VOLUMES[progress.read.clickVolume] ?? 0.7);
 progress.tests ??= { right: {}, left: {} }; // best test stars by level number
 // Stars used to need two to pass; now one star passes. Old stars shift down one
 // (old 3 stars ≈ new 2), so nothing counts as passed that wasn't before.
@@ -353,7 +357,8 @@ function beginRound() {
   // The keyboard takes note names; read-ahead levels give white-key steps.
   const kb = mode === 'read' ? { clef: level.clef, lo: stepName(level.lo - 1), hi: stepName(level.hi + 1) } : level;
   buildKeyboard(kb, onKey, onKeyUp);
-  $('feedback').after($('keyboard')); // back from the review screen, if it was there
+  stopReplay();
+  $('game').classList.remove('reviewing');
   show('game');
   mode === 'notes' ? startNotes() : startRead();
 }
@@ -377,8 +382,10 @@ function showResults({ stars, title, stats }) {
     ? game.index < MAX_LEVEL && pathUnlocked(game.level.path, game.index + 1)
     : game.index + 1 < MODES[game.mode].levels.length && unlocked(game.mode, game.index + 1);
   $('next').classList.toggle('hidden', !canNext);
-  $('openReview').classList.toggle('hidden', !(game.mode === 'read' && game.lastRun?.review?.lines.length));
-  show('results');
+  $('openReview').classList.toggle('hidden', !(game.mode === 'read' && game.lastRun?.canReplay));
+  // The results sit over the page you just played; Review closes them to look at it.
+  $('game').classList.remove('reviewing');
+  $('results').classList.remove('hidden');
 }
 
 // Every key press, from the piano or the screen.
@@ -410,6 +417,7 @@ const starHTML = (n) => '★'.repeat(n) + `<span class="off">${'★'.repeat(3 - 
 
 function renderMenu() {
   stopReadAhead();
+  stopReplay();
   const mode = progress.mode;
   const m = MODES[mode];
   const st = modeState(mode);
@@ -419,7 +427,7 @@ function renderMenu() {
   $('readMenu').classList.toggle('hidden', !read);
   if (!read) $('progressCard').classList.add('hidden');
   $('notesMenu').classList.toggle('hidden', read);
-  for (const id of ['speedRow', 'clickRow', 'pianoSoundRow', 'layoutRow', 'dotsRow', 'reportRow', 'guideRow', 'hearKeyRow']) $(id).classList.toggle('hidden', !read);
+  for (const id of ['speedRow', 'clickRow', 'pianoSoundRow', 'layoutRow', 'dotsRow', 'reportRow', 'guideRow', 'hearKeyRow', 'clickVolRow']) $(id).classList.toggle('hidden', !read);
 
   picker('lengths', m.lengths, lengthValue(st.length), (n) => (n === Infinity ? 'Endless' : m.lengthLabel(n)),
     (n) => { st.length = n === Infinity ? 'endless' : n; });
@@ -432,15 +440,20 @@ function renderMenu() {
     const usesPiano = progress.read.click === 'piano' || progress.read.click === 'both';
     $('pianoSoundRow').classList.toggle('hidden', !usesPiano);
     const current = Object.keys(CLICK_SOUNDS).find((k) => CLICK_SOUNDS[k] === chosenClick()) || 'other';
-    picker('pianoSounds', ['topNote', 'pianoHigh', 'drumStick'], current,
-      (k) => ({ topNote: 'Top key', pianoHigh: 'High notes', drumStick: 'Side stick' })[k],
-      (k) => {
-        localStorage.setItem(CLICK_KEY, k);
-        const s = CLICK_SOUNDS[k];
-        sendNote(s.accentNote, { channel: s.channel, velocity: s.accentVelocity ?? s.velocity + 25, durMs: 60 });
-        for (let i = 1; i < 4; i++) sendNote(s.note, { channel: s.channel, velocity: s.velocity, atMs: performance.now() + i * 400, durMs: 60 });
-      });
-    picker('hearKeys', [true, false], progress.read.hearKey, (on) => (on ? 'On' : 'Off'), (on) => { progress.read.hearKey = on; });
+    const SOUND_NAMES = { topNote: 'Top key', pianoHigh: 'High notes', drumStick: 'Side stick', drumHat: 'Hi-hat', drumBlock: 'Wood block', drumClaves: 'Claves', drumCowbell: 'Cowbell' };
+    // Tapping a sound (or a volume) plays one bar of it: 1 2 3 4.
+    const sampleBar = () => {
+      const s = chosenClick(), now = performance.now() + 50;
+      for (let i = 0; i < 4; i++) pianoClick(now + i * 450, i === 0, s);
+    };
+    picker('pianoSounds', Object.keys(SOUND_NAMES), current, (k) => SOUND_NAMES[k], (k) => { localStorage.setItem(CLICK_KEY, k); sampleBar(); });
+    picker('clickVols', Object.keys(CLICK_VOLUMES), progress.read.clickVolume, (k) => k[0].toUpperCase() + k.slice(1), (k) => {
+      progress.read.clickVolume = k;
+      setClickVolume(CLICK_VOLUMES[k]);
+      if (usesPiano) sampleBar();
+    });
+    $('clickVolRow').classList.toggle('hidden', progress.read.click === 'off');
+    picker('hearKeys', ['off', 'soft', 'medium'], progress.read.hearKey, (k) => k[0].toUpperCase() + k.slice(1), (k) => { progress.read.hearKey = k; });
     picker('layouts', ['page', 'whole', 'scroll'], progress.read.layout, (k) => ({ page: 'Page', whole: 'Whole page', scroll: 'Scrolling' })[k], (k) => { progress.read.layout = k; });
     picker('dots', [true, false], progress.read.dots, (on) => (on ? 'On' : 'Off'), (on) => { progress.read.dots = on; });
     picker('guides', ['cursor', 'count'], progress.read.guide || 'cursor',
@@ -656,7 +669,9 @@ function renderNoteLevels(m) {
 
 // Quitting mid-round still shows how you did.
 $('quit').addEventListener('click', () => {
-  if (game?.mode === 'read' && readAheadRunning()) {
+  if ($('game').classList.contains('reviewing')) {
+    backToResults();
+  } else if (game?.mode === 'read' && readAheadRunning()) {
     if (!quitReadAhead()) renderMenu();
   } else if (game?.mode === 'notes' && game.count > 0) {
     finishNotes();
@@ -666,33 +681,33 @@ $('quit').addEventListener('click', () => {
 });
 $('toMenu').addEventListener('click', renderMenu);
 
-// Review: the round on one page, with your presses, and a replay. The game's keyboard
-// moves over to the review screen while it's open, so the replay can light it up.
-$('openReview').addEventListener('click', () => {
-  show('review');
-  $('reviewKeys').appendChild($('keyboard'));
-  showReview(game.lastRun.review);
-  resetReviewButtons();
-});
+// Review: the results close, leaving the page exactly as it was when you finished, with
+// buttons to hear what you played and how it should go.
 const REVIEW_PLAY = { reviewMine: '▶ Hear mine', reviewRight: '▶ Hear it right' };
 function resetReviewButtons() {
   for (const [id, text] of Object.entries(REVIEW_PLAY)) $(id).textContent = text;
 }
+$('openReview').addEventListener('click', () => {
+  $('results').classList.add('hidden');
+  $('game').classList.add('reviewing');
+  resetReviewButtons();
+});
 for (const id of Object.keys(REVIEW_PLAY)) {
   $(id).addEventListener('click', () => {
-    const wasThis = reviewPlaying() && $(id).textContent.startsWith('■');
-    stopPlayback();
+    const wasThis = replayPlaying() && $(id).textContent.startsWith('■');
+    stopReplay();
     if (wasThis) return;
-    playReview({ which: id === 'reviewMine' ? 'mine' : 'correct' });
+    playReplay(id === 'reviewMine' ? 'mine' : 'correct');
     $(id).textContent = '■ Stop';
-    onReviewStop(resetReviewButtons);
+    onReplayStop(resetReviewButtons);
   });
 }
-$('reviewBack').addEventListener('click', () => {
-  stopReview();
-  $('feedback').after($('keyboard'));
-  show('results');
-});
+function backToResults() {
+  stopReplay();
+  $('game').classList.remove('reviewing');
+  $('results').classList.remove('hidden');
+}
+$('reviewDone').addEventListener('click', backToResults);
 $('again').addEventListener('click', () => startLevel(game.mode, game.index, true, game.test));
 $('introBack').addEventListener('click', renderMenu);
 $('sylBack').addEventListener('click', renderMenu);
