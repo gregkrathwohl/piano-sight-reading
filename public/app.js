@@ -758,3 +758,6 @@ initMIDI(
 );
 
 renderMenu();
+
+// Installable as an app, and opens offline once visited (sw.js).
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
