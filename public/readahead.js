@@ -1,7 +1,8 @@
 // "Read ahead" mode: play a generated melody in time with a metronome.
-// Two layouts:
+// Layouts:
 //   page:   two lines of music stand still and a cursor moves along them, like sheet music.
 //           While you play one line, the other one is replaced with what comes next.
+//   whole:  the same, with up to four lines (16 bars) on the page at once.
 //   scroll: the music slides past a fixed line.
 // Notes can be any length (whole to eighth) and lines can have rests and key signatures.
 // Graded on pitch and on when each note starts.
@@ -86,9 +87,12 @@ function keyChords(level) {
 
 // level: from curriculum.levelFor. onFinish(stats) runs when the round ends.
 // bars: number of 4-beat bars, or Infinity. clickMode: 'tablet', 'piano', 'both' or 'off'.
-// fingers: show finger numbers. layout: 'page' or 'scroll'. dots: show the beat dots.
+// fingers: show finger numbers. layout: 'page', 'whole' or 'scroll'. dots: show the beat dots.
 export function startReadAhead(level, opts) {
-  const { bars, onFinish, clickMode = 'tablet', fingers = true, layout = 'page', dots = true, test = false, guide = 'cursor', hearKey = true } = opts;
+  const { bars, onFinish, clickMode = 'tablet', fingers = true, dots = true, test = false, guide = 'cursor', hearKey = true } = opts;
+  // 'whole' is the page layout with more lines on it.
+  const systems = opts.layout === 'whole' ? Math.max(2, Math.min(4, Math.ceil(bars / 4))) : 2;
+  const layout = opts.layout === 'whole' ? 'page' : opts.layout ?? 'page';
   stopReadAhead();
   resetMidiTimingStats();
   audioCtx(); // unlock sound inside the tap that started the round
@@ -106,7 +110,8 @@ export function startReadAhead(level, opts) {
     nextLine: lineComposer(level),
     side: clef === 'bass' ? 'left' : 'right',
     lineCount: 0, // lines composed so far
-    shownLine: 1, // page layout: highest line drawn
+    systems, // page layout: lines on the page at once
+    shownLine: systems - 1, // page layout: highest line drawn
     lastFinger: null,
     notes: [], // notes to grade: { beat, dur, note, finger, el, result, window, onTime }
     startMs: 0, // set once the music is drawn
@@ -139,17 +144,17 @@ export function startReadAhead(level, opts) {
 
   const svg = $('staff');
   svg.classList.add('wide');
+  svg.classList.toggle('whole', systems > 2);
   if (layout === 'page') {
-    svg.setAttribute('viewBox', `0 ${vy} ${PAGE_W} ${vh * 2}`);
+    svg.setAttribute('viewBox', `0 ${vy} ${PAGE_W} ${vh * systems}`);
     svg.innerHTML =
-      [0, 1].map((k) =>
+      [...Array(systems).keys()].map((k) =>
         `<g transform="translate(0 ${k * vh})">` +
         S.staffLines(clef, 20, STAFF_END) + sig +
         `<line x1="${STAFF_END}" x2="${STAFF_END}" y1="${staffTop}" y2="${staffBottom}" stroke="#333" stroke-width="1.4"/>` +
         `<g id="sys${k}"></g></g>`
       ).join('') + cursor;
-    drawPageLine(0);
-    drawPageLine(1);
+    for (let L = 0; L < systems; L++) drawPageLine(L);
   } else {
     svg.setAttribute('viewBox', `0 ${vy} ${SCROLL_W} ${vh}`);
     svg.innerHTML =
@@ -304,7 +309,7 @@ function layoutLine(events, L, pageLeft, barW) {
 }
 
 function drawPageLine(L) {
-  const sys = $('sys' + (L % 2));
+  const sys = $('sys' + (L % run.systems));
   sys.innerHTML = '';
   const events = composeLine(L);
   run.anchors = run.anchors || {};
@@ -375,7 +380,7 @@ function lightCount(L, pos) {
   if (key === run.countLit) return;
   run.countLit = key;
   for (const el of $('staff').querySelectorAll('.cnt.on')) el.classList.remove('on');
-  if (i >= 0) $('sys' + (L % 2)).querySelector(`.cnt[data-i="${i}"]`)?.classList.add('on');
+  if (i >= 0) $('sys' + (L % run.systems)).querySelector(`.cnt[data-i="${i}"]`)?.classList.add('on');
 }
 
 // Which clicks this round uses: the piano, the tablet, or both (the tablet if no piano).
@@ -447,13 +452,13 @@ function frame() {
   if (run.layout === 'page') {
     const L = Math.max(0, Math.floor(pos / LINE));
     if (run.guide === 'count') lightCount(L, pos);
-    // Once you're under way on a line, the other system turns over to the next line.
-    if (L >= 1 && pos - L * LINE > 0.6 && run.shownLine < L + 1) {
-      run.shownLine = L + 1;
-      drawPageLine(L + 1);
+    // Once you're under way on a line, the line you just finished turns over to what's next.
+    if (L >= 1 && pos - L * LINE > 0.6 && run.shownLine < L + run.systems - 1) {
+      run.shownLine = L + run.systems - 1;
+      drawPageLine(run.shownLine);
     }
     const x = pageCursorX(L, pos - L * LINE);
-    $('raCursor').setAttribute('transform', `translate(${Math.max(run.pageLeft - 8, x)} ${(L % 2) * run.vh})`);
+    $('raCursor').setAttribute('transform', `translate(${Math.max(run.pageLeft - 8, x)} ${(L % run.systems) * run.vh})`);
   } else {
     fillScroll(pos);
     $('raScroll').setAttribute('transform', `translate(${PLAY_X + HEAD - cursorX(pos, scrollX, PX_PER_BEAT, null)} 0)`);
@@ -735,6 +740,8 @@ export function showReview(data) {
       const x1 = pageCursorX(L, Math.min(LINE, (p.up ?? data.end) - L * LINE), anchors);
       g += `<line x1="${x}" x2="${Math.max(x, x1)}" y1="${y}" y2="${y}" stroke="${color}" stroke-width="2" opacity=".7"/>` +
         `<circle cx="${x}" cy="${y}" r="3.6" fill="${color}"/>`;
+      // A wrong key says which key it was.
+      if (!right) g += `<text x="${x}" y="${y - 7}" text-anchor="middle" class="wrongName">${noteLabel(makeNote(step, makeNote(step).midi === p.midi ? 0 : p.midi - makeNote(step).midi))}</text>`;
     }
     html += `<g transform="translate(0 ${k * vh})">${g}<g class="sysNotes" data-k="${k}"></g></g>`;
     groups.push(events);
@@ -753,10 +760,10 @@ export function showReview(data) {
   review = { data, anchors, lines, vh, raf: 0, playing: false };
 }
 
-// Replay the round: your presses as sound (through the piano if it's connected), the keys
-// lighting up on the keyboard, and the cursor moving along. Options: also play the
-// right notes softly on the tablet, a click on each beat, and half speed.
-export function playReview({ correct = false, clickOn = true, half = false } = {}) {
+// Replay the round, through the piano if it's connected, with the keys lighting up on the
+// keyboard and the cursor moving along. which: 'mine' plays your presses as you played
+// them; 'correct' plays the music as written. Options: a click on each beat, half speed.
+export function playReview({ which = 'mine', clickOn = true, half = false } = {}) {
   if (!review) return;
   stopPlayback();
   const { data, anchors, lines, vh } = review;
@@ -766,8 +773,8 @@ export function playReview({ correct = false, clickOn = true, half = false } = {
   const at = (beat) => t0 + beat * spb;
   const piano = hasOutput();
   const queue = [];
-  for (const p of data.presses) queue.push({ beat: p.beat, kind: 'press', p });
-  if (correct) for (const ev of lines) for (const e of ev) if (e.note) queue.push({ beat: e.beat, kind: 'note', e });
+  if (which === 'mine') for (const p of data.presses) queue.push({ beat: p.beat, kind: 'press', p });
+  else for (const ev of lines) for (const e of ev) if (e.note) queue.push({ beat: e.beat, kind: 'note', e });
   const lastBeat = Math.min(data.end, lines.length * LINE + Math.floor(lines[0][0].beat / LINE) * LINE);
   if (clickOn) for (let b = 0; b <= Math.floor(lastBeat); b++) queue.push({ beat: b, kind: 'click' });
   queue.sort((a, b) => a.beat - b.beat);
@@ -786,7 +793,12 @@ export function playReview({ correct = false, clickOn = true, half = false } = {
       const when = at(q.beat);
       if (when < now - 60) continue;
       if (q.kind === 'click') click(when, q.beat % 4 === 0);
-      else if (q.kind === 'note') chord(when, [q.e.note.midi], Math.max(150, q.e.dur * spb * 0.9));
+      else if (q.kind === 'note') {
+        const dur = Math.max(80, q.e.dur * spb * 0.92);
+        if (piano) sendNote(q.e.note.midi, { velocity: 70, atMs: when, durMs: dur });
+        else chord(when, [q.e.note.midi], dur);
+        setTimeout(() => flashKey(q.e.note.midi, 'right'), Math.max(0, when - now));
+      }
       else {
         const dur = Math.max(80, ((q.p.up ?? q.p.beat + 0.5) - q.p.beat) * spb);
         if (piano) sendNote(q.p.midi, { velocity: 70, atMs: when, durMs: dur });

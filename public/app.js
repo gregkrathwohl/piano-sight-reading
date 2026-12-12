@@ -441,7 +441,7 @@ function renderMenu() {
         for (let i = 1; i < 4; i++) sendNote(s.note, { channel: s.channel, velocity: s.velocity, atMs: performance.now() + i * 400, durMs: 60 });
       });
     picker('hearKeys', [true, false], progress.read.hearKey, (on) => (on ? 'On' : 'Off'), (on) => { progress.read.hearKey = on; });
-    picker('layouts', ['page', 'scroll'], progress.read.layout, (k) => (k === 'page' ? 'Page' : 'Scrolling'), (k) => { progress.read.layout = k; });
+    picker('layouts', ['page', 'whole', 'scroll'], progress.read.layout, (k) => ({ page: 'Page', whole: 'Whole page', scroll: 'Scrolling' })[k], (k) => { progress.read.layout = k; });
     picker('dots', [true, false], progress.read.dots, (on) => (on ? 'On' : 'Off'), (on) => { progress.read.dots = on; });
     picker('guides', ['cursor', 'count'], progress.read.guide || 'cursor',
       (k) => (k === 'cursor' ? 'Cursor' : 'Counts under the bars'), (k) => { progress.read.guide = k; });
@@ -672,14 +672,22 @@ $('openReview').addEventListener('click', () => {
   show('review');
   $('reviewKeys').appendChild($('keyboard'));
   showReview(game.lastRun.review);
-  $('reviewPlay').textContent = '▶ Play it back';
+  resetReviewButtons();
 });
-$('reviewPlay').addEventListener('click', () => {
-  if (reviewPlaying()) { stopPlayback(); return; }
-  playReview({ correct: $('rvCorrect').checked, clickOn: $('rvClick').checked, half: $('rvHalf').checked });
-  $('reviewPlay').textContent = '■ Stop';
-  onReviewStop(() => { $('reviewPlay').textContent = '▶ Play it back'; });
-});
+const REVIEW_PLAY = { reviewMine: '▶ Hear mine', reviewRight: '▶ Hear it right' };
+function resetReviewButtons() {
+  for (const [id, text] of Object.entries(REVIEW_PLAY)) $(id).textContent = text;
+}
+for (const id of Object.keys(REVIEW_PLAY)) {
+  $(id).addEventListener('click', () => {
+    const wasThis = reviewPlaying() && $(id).textContent.startsWith('■');
+    stopPlayback();
+    if (wasThis) return;
+    playReview({ which: id === 'reviewMine' ? 'mine' : 'correct', clickOn: $('rvClick').checked, half: $('rvHalf').checked });
+    $(id).textContent = '■ Stop';
+    onReviewStop(resetReviewButtons);
+  });
+}
 $('reviewBack').addEventListener('click', () => {
   stopReview();
   $('feedback').after($('keyboard'));

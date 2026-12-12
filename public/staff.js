@@ -77,11 +77,17 @@ export function fingering(x, y, up, finger, tipY = null) {
 }
 
 export function accidental(x, y, acc, color) {
-  const sign = acc === 1 ? '♯' : '♭';
-  // A little smaller than the font's own size, to match printed music: a sharp spans
-  // about three staff spaces, a flat about two and a half.
-  const dy = acc === 1 ? 6 : 2.5;
-  return `<text x="${x}" y="${y + dy}" class="clef" font-size="40" fill="${color}">${sign}</text>`;
+  if (acc === 1) return sharp(x, y, color);
+  // A flat spans about two and a half staff spaces.
+  return `<text x="${x}" y="${y + 2.5}" class="clef" font-size="40" fill="${color}">♭</text>`;
+}
+
+// A sharp drawn as shapes, so its size doesn't depend on the tablet's fonts. Sized like
+// printed music: about 2.7 staff spaces tall and 0.8 wide, x is its left edge.
+function sharp(x, y, color) {
+  const v = (vx, top, bot) => `<rect x="${vx}" y="${y + top}" width="1.3" height="${bot - top}"/>`;
+  const bar = (by) => `<path d="M${x} ${y + by + 1.6}L${x + 9.5} ${y + by - 1.6}v3.6L${x} ${y + by + 5.2}z"/>`;
+  return `<g fill="${color}">${v(x + 2.4, -14, 17)}${v(x + 6.4, -17, 14)}${bar(-7.4)}${bar(3.4)}</g>`;
 }
 
 const BG = '#fff'; // page color, for the hole in open noteheads
@@ -134,7 +140,7 @@ export function keySignature(clef, count, x) {
   for (let i = 0; i < Math.abs(count); i++) {
     const step = clef === 'bass' ? steps[i] - 14 : steps[i];
     const y = clef === 'bass' ? yBass(step) : yTreble(step);
-    html += accidental(x + i * 10, y, Math.sign(count), '#111');
+    html += accidental(x + i * 11, y, Math.sign(count), '#111');
   }
-  return { html, width: Math.abs(count) * 10 };
+  return { html, width: Math.abs(count) * 11 };
 }
