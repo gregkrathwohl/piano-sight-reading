@@ -6,8 +6,9 @@
 //   1. picks a seed that suits the level: right mode, fits the range (moved by an octave
 //      if need be), no jump bigger than the level allows; seeds that reach the level's
 //      lowest and highest notes are favored, and recently used seeds are skipped.
-//   2. varies the tune: swaps a bar for one from another seed (a "motif swap"), turns
-//      bar 2 into a sequence of bar 1, or changes a passing note.
+//   2. varies the tune a little: moves a note to its neighbor in the chord, turns bar 2
+//      into a sequence of bar 1, or changes a passing note. (Swapping in whole bars from
+//      other seeds was tried and dropped: it broke the line that holds a tune together.)
 //   3. fits the rhythm to the level: rhythms the level hasn't taught are simplified
 //      (eighths -> quarter, half -> two quarters with a passing note, ...).
 //   4. makes it as busy as the level wants: quarters become eighth pairs with a passing
@@ -128,22 +129,25 @@ export function seededComposer(level, bars = Infinity) {
 
   // ---- 2. Melodic variations ----
   function vary(tune, seed, log) {
-    // Motif swap: bar 3 of the question or of the answer comes from another seed.
-    for (const b of [2, 6]) {
-      if (Math.random() > 0.45) continue;
-      const donors = PARSED.filter((s) => s.id !== seed.id).flatMap((s) => [1, 2, 5, 6].map((k) => ({ s, k })));
-      for (let tries = 0; tries < 30; tries++) {
-        const { s, k } = pick(donors);
-        const bar = strip(s.bars[k]).map((n) => ({ ...n, d: n.d === null ? null : n.d + tune.shift }));
-        const ds = bar.filter((n) => n.d !== null).map((n) => n.d);
-        if (!ds.length || ds.some((d) => d < lo || d > hi)) continue;
-        const p = prevPitch(tune, b), q = nextPitch(tune, b);
-        if (p !== null && Math.abs(ds[0] - p) > level.leap) continue;
-        if (q !== null && Math.abs(q - ds[ds.length - 1]) > level.leap) continue;
-        tune[b] = bar;
-        log.push(`bar ${b + 1} from ${s.id}`);
-        break;
-      }
+    // A note moved to its neighbor in the chord (a third up or down), on a strong beat
+    // in the middle of a phrase. Bars that repeat get the same change.
+    const thirds = [];
+    tune.forEach((bar, b) => {
+      if ([0, 3, 4, 7].includes(b)) return;
+      withTimes(bar).forEach((n, i) => { if (n.d !== null && near(n.t % 2, 0)) thirds.push([b, i]); });
+    });
+    for (let k = 0; k < 2 && thirds.length; k++) {
+      if (Math.random() > 0.6) continue;
+      const [b, i] = thirds.splice(Math.floor(Math.random() * thirds.length), 1)[0];
+      const n = tune[b][i];
+      const p = before(tune, b, i), q = after(tune, b, i);
+      const opts = [n.d + 2, n.d - 2].filter((d) => d >= lo && d <= hi
+        && (p === null || Math.abs(d - p) <= level.leap) && (q === null || Math.abs(q - d) <= level.leap));
+      if (!opts.length) continue;
+      const d = pick(opts);
+      const key = barKey(tune[b]);
+      tune.forEach((bar, k2) => { if (barKey(bar) === key) bar[i] = { ...bar[i], d }; });
+      log.push(`chord note moved in bar ${b + 1}`);
     }
     // Sequence: bar 2 repeats bar 1's shape a step or two higher or lower.
     if (Math.random() < 0.25) {

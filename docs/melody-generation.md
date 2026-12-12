@@ -30,8 +30,8 @@ What the prototype engine does for each pair of lines:
 
 1. **Pick a seed** that fits: mode, range (an octave shift is allowed), biggest jump. Favor seeds that
    reach the level's lowest and highest notes; skip the last few seeds used.
-2. **Vary the melody**: swap bar 3 (or 7) for a bar from another seed that connects ("motif swap"),
-   make bar 2 a sequence of bar 1, or change one passing note.
+2. **Vary the melody a little**: move a strong-beat note to its neighbor in the chord (a third up or down),
+   make bar 2 a sequence of bar 1, or change one passing note. (Swapping in whole bars from other seeds was tried and dropped: it broke the tune's line.)
 3. **Fit the rhythm** to what the level has taught: e.g. no eighths yet → the pair becomes a quarter;
    no half notes → two quarters with a passing note; no rests → hold the previous note.
 4. **Hit the busyness target** by elaborating (quarter → eighth pair with a passing or neighbor note,
@@ -67,6 +67,6 @@ scale-run and arpeggio drills, which are better as rules anyway.
 ## Risks
 
 - **Seeds getting familiar.** With 44 seeds a level sees 6–10 different seeds in 10 pairs. At 120
-  seeds plus motif swaps and rhythm variation this should be fine for drilling, but watch for it.
+  seeds plus chord-note and rhythm variation this should be fine for drilling, but watch for it.
 - **Variation too strong** turns tunes back into random lines; too weak and they repeat. The knobs are
   in `vary()` and `busy()`.

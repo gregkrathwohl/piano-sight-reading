@@ -28,10 +28,10 @@
 </style>
 </head>
 <body>
-<h1>Melody lab</h1>
+<h1>Melody lab <small style="font-size:12px;color:#999;font-weight:400">v3</small></h1>
 <p class="lead">Two ways to make the same level's lines. <b>Current</b> is the game's composer today.
 <b>Seeded</b> starts from a library of hand-written 8-bar tunes (in scale degrees) and varies them to fit the level:
-key, range, rhythms, busyness, a bar swapped in from another tune. Each card shows 8 bars: a question line and its answer.
+key, range, rhythms, busyness, a note moved within its chord, a passing note changed. Each card shows 8 bars: a question line and its answer.
 Turn on <i>Blind</i> to compare without knowing which is which.</p>
 
 <div class="bar" id="presets"></div>
@@ -51,9 +51,9 @@ Turn on <i>Blind</i> to compare without knowing which is which.</p>
   import * as S from './staff.js?v=dev';
   import { levelFor, MAX_LEVEL, KEYS } from './curriculum.js?v=dev';
   import { lineComposer } from './compose.js?v=dev';
-  import { seededComposer } from './lab/seeded.js?v=dev';
+  import { seededComposer } from './lab/seeded.js?v=lab3';
   import { fingerLine } from './fingering.js?v=dev';
-  import { initMIDI, hasOutput, sendNote, allNotesOff } from './midi.js?v=dev';
+  import { initMIDI, hasOutput, sendNote, allNotesOff } from './midi.js?v=lab3';
 
   const $ = (id) => document.getElementById(id);
   const PRESETS = [
@@ -140,12 +140,14 @@ Turn on <i>Blind</i> to compare without knowing which is which.</p>
   }
 
   // ---------- Sound ----------
-  // Notes are sent a little ahead of time (LOOK seconds) by a timer, never all at once,
-  // so Stop really stops: nothing is left queued on the piano or in the speaker.
-  const LOOK = 0.15;
+  // Notes are sent a little ahead of time by a timer, never all at once. Each playback has
+  // its own volume node: Stop disconnects it, which silences every note it scheduled, even
+  // ones due to start a moment later. On the piano, Stop sends a note-off for every note it
+  // sent, now and again just after the last one could have started.
+  const look = () => (document.hidden ? 1.2 : 0.15); // seconds ahead (timers slow down in hidden tabs)
   let audio = null;
-  let player = null; // { card, timer, voices, sounding }
-  function tone(midi, at, dur) {
+  let player = null;
+  function tone(out, midi, at, dur) {
     const o = audio.createOscillator(), g = audio.createGain();
     o.type = 'triangle';
     o.frequency.value = 440 * Math.pow(2, (midi - 69) / 12);
@@ -153,51 +155,53 @@ Turn on <i>Blind</i> to compare without knowing which is which.</p>
     g.gain.exponentialRampToValueAtTime(0.28, at + 0.01);
     g.gain.exponentialRampToValueAtTime(0.08, at + Math.min(0.3, dur * 0.5));
     g.gain.exponentialRampToValueAtTime(0.0001, at + dur + 0.08);
-    o.connect(g).connect(audio.destination);
+    o.connect(g).connect(out);
     o.start(at); o.stop(at + dur + 0.1);
-    return { o, g };
   }
   function stop() {
     if (!player) return;
     const p = player;
     player = null;
     clearInterval(p.timer);
-    for (const { o, g } of p.voices) {
-      try { g.gain.cancelScheduledValues(audio.currentTime); g.gain.setTargetAtTime(0.0001, audio.currentTime, 0.015); o.stop(audio.currentTime + 0.08); } catch {}
+    if (p.out) p.out.disconnect();
+    if (p.piano) {
+      const notes = [...p.sent];
+      allNotesOff(notes);
+      setTimeout(() => allNotesOff(notes), look() * 1000 + 150);
     }
-    if (p.piano) allNotesOff([...p.sounding]);
-    for (const q of p.queue) if (q.el) q.el.style.color = '#111';
+    for (const q of p.queue) if (q.el) { q.el.style.color = '#111'; q.el.dataset.on = '0'; }
     p.card.el.querySelector('.play').textContent = '▶ Play';
   }
+  window.labPlayer = () => player; // for testing
   function play(card) {
     const again = player?.card === card;
     stop();
     if (again) return; // the button doubles as Stop
     const spb = 60 / Number($('bpm').value || level.bpm);
     const piano = midiOk && hasOutput();
-    if (!piano) { audio ||= new AudioContext(); audio.resume(); }
+    let out = null;
+    if (!piano) {
+      audio ||= new AudioContext();
+      audio.resume();
+      out = audio.createGain();
+      out.connect(audio.destination);
+    }
     const queue = [];
     card.lines.forEach((events, L) => events.forEach((e, i) => {
       if (e.note) queue.push({ beat: L * 16 + e.t, dur: e.dur, midi: e.note.midi, el: card.el.querySelector(`g[data-k="${card.id}${L}-${i}"]`) });
     }));
     const startMs = performance.now() + 200;
     const endBeat = Math.max(...queue.map((q) => q.beat + q.dur));
-    const p = { card, piano, queue, voices: [], sounding: new Set(), next: 0 };
+    const p = { card, piano, out, queue, sent: new Set(), next: 0 };
     const tick = () => {
+      if (player !== p) return;
       const now = performance.now();
-      while (p.next < queue.length && startMs + queue[p.next].beat * spb * 1000 < now + LOOK * 1000) {
+      while (p.next < queue.length && startMs + queue[p.next].beat * spb * 1000 < now + look() * 1000) {
         const q = queue[p.next++];
         const atMs = startMs + q.beat * spb * 1000;
         const durMs = q.dur * spb * 1000 * 0.92;
-        if (piano) {
-          sendNote(q.midi, { atMs, durMs, velocity: 72 });
-          p.sounding.add(q.midi);
-          setTimeout(() => p.sounding.delete(q.midi), atMs + durMs - now + 20);
-        } else {
-          const v = tone(q.midi, audio.currentTime + (atMs - now) / 1000, durMs / 1000);
-          p.voices.push(v);
-          v.o.onended = () => p.voices.splice(p.voices.indexOf(v), 1);
-        }
+        if (piano) { sendNote(q.midi, { atMs, durMs, velocity: 72 }); p.sent.add(q.midi); }
+        else tone(out, q.midi, audio.currentTime + Math.max(0, atMs - now) / 1000, durMs / 1000);
       }
       const pos = (now - startMs) / 1000 / spb;
       for (const q of queue) if (q.el) {
@@ -206,8 +210,8 @@ Turn on <i>Blind</i> to compare without knowing which is which.</p>
       }
       if (pos > endBeat + 0.2) stop();
     };
-    p.timer = setInterval(tick, 25);
     player = p;
+    p.timer = setInterval(tick, 25);
     card.el.querySelector('.play').textContent = '■ Stop';
     tick();
   }
