@@ -53,7 +53,7 @@ Turn on <i>Blind</i> to compare without knowing which is which.</p>
   import { lineComposer } from './compose.js?v=dev';
   import { seededComposer } from './lab/seeded.js?v=dev';
   import { fingerLine } from './fingering.js?v=dev';
-  import { initMIDI, hasOutput, sendNote } from './midi.js?v=dev';
+  import { initMIDI, hasOutput, sendNote, allNotesOff } from './midi.js?v=dev';
 
   const $ = (id) => document.getElementById(id);
   const PRESETS = [
@@ -140,10 +140,12 @@ Turn on <i>Blind</i> to compare without knowing which is which.</p>
   }
 
   // ---------- Sound ----------
+  // Notes are sent a little ahead of time (LOOK seconds) by a timer, never all at once,
+  // so Stop really stops: nothing is left queued on the piano or in the speaker.
+  const LOOK = 0.15;
   let audio = null;
-  let timers = [];
+  let player = null; // { card, timer, voices, sounding }
   function tone(midi, at, dur) {
-    audio ||= new AudioContext();
     const o = audio.createOscillator(), g = audio.createGain();
     o.type = 'triangle';
     o.frequency.value = 440 * Math.pow(2, (midi - 69) / 12);
@@ -153,24 +155,61 @@ Turn on <i>Blind</i> to compare without knowing which is which.</p>
     g.gain.exponentialRampToValueAtTime(0.0001, at + dur + 0.08);
     o.connect(g).connect(audio.destination);
     o.start(at); o.stop(at + dur + 0.1);
+    return { o, g };
   }
-  function stop() { timers.forEach(clearTimeout); timers = []; document.querySelectorAll('g[data-k]').forEach((g) => (g.style.color = '#111')); }
+  function stop() {
+    if (!player) return;
+    const p = player;
+    player = null;
+    clearInterval(p.timer);
+    for (const { o, g } of p.voices) {
+      try { g.gain.cancelScheduledValues(audio.currentTime); g.gain.setTargetAtTime(0.0001, audio.currentTime, 0.015); o.stop(audio.currentTime + 0.08); } catch {}
+    }
+    if (p.piano) allNotesOff([...p.sounding]);
+    for (const q of p.queue) if (q.el) q.el.style.color = '#111';
+    p.card.el.querySelector('.play').textContent = '▶ Play';
+  }
   function play(card) {
+    const again = player?.card === card;
     stop();
-    const spb = 60 / Number($('bpm').value || card.level.bpm);
-    const startMs = performance.now() + 250;
-    if (!midiOk) { audio ||= new AudioContext(); audio.resume(); }
-    const t0 = audio ? audio.currentTime + 0.25 : 0;
+    if (again) return; // the button doubles as Stop
+    const spb = 60 / Number($('bpm').value || level.bpm);
+    const piano = midiOk && hasOutput();
+    if (!piano) { audio ||= new AudioContext(); audio.resume(); }
+    const queue = [];
     card.lines.forEach((events, L) => events.forEach((e, i) => {
-      if (!e.note) return;
-      const beat = L * 16 + e.t;
-      const durMs = e.dur * spb * 1000 * 0.92;
-      if (midiOk && hasOutput()) sendNote(e.note.midi, { atMs: startMs + beat * spb * 1000, durMs, velocity: 72 });
-      else tone(e.note.midi, t0 + beat * spb, e.dur * spb * 0.92);
-      const el = card.el.querySelector(`g[data-k="${card.id}${L}-${i}"]`);
-      timers.push(setTimeout(() => { if (el) el.style.color = '#2b5fd9'; }, 250 + beat * spb * 1000));
-      timers.push(setTimeout(() => { if (el) el.style.color = '#111'; }, 250 + (beat + e.dur) * spb * 1000));
+      if (e.note) queue.push({ beat: L * 16 + e.t, dur: e.dur, midi: e.note.midi, el: card.el.querySelector(`g[data-k="${card.id}${L}-${i}"]`) });
     }));
+    const startMs = performance.now() + 200;
+    const endBeat = Math.max(...queue.map((q) => q.beat + q.dur));
+    const p = { card, piano, queue, voices: [], sounding: new Set(), next: 0 };
+    const tick = () => {
+      const now = performance.now();
+      while (p.next < queue.length && startMs + queue[p.next].beat * spb * 1000 < now + LOOK * 1000) {
+        const q = queue[p.next++];
+        const atMs = startMs + q.beat * spb * 1000;
+        const durMs = q.dur * spb * 1000 * 0.92;
+        if (piano) {
+          sendNote(q.midi, { atMs, durMs, velocity: 72 });
+          p.sounding.add(q.midi);
+          setTimeout(() => p.sounding.delete(q.midi), atMs + durMs - now + 20);
+        } else {
+          const v = tone(q.midi, audio.currentTime + (atMs - now) / 1000, durMs / 1000);
+          p.voices.push(v);
+          v.o.onended = () => p.voices.splice(p.voices.indexOf(v), 1);
+        }
+      }
+      const pos = (now - startMs) / 1000 / spb;
+      for (const q of queue) if (q.el) {
+        const on = pos >= q.beat && pos < q.beat + q.dur;
+        if (on !== (q.el.dataset.on === '1')) { q.el.dataset.on = on ? '1' : '0'; q.el.style.color = on ? '#2b5fd9' : '#111'; }
+      }
+      if (pos > endBeat + 0.2) stop();
+    };
+    p.timer = setInterval(tick, 25);
+    player = p;
+    card.el.querySelector('.play').textContent = '■ Stop';
+    tick();
   }
 
   // ---------- Cards ----------
@@ -192,6 +231,7 @@ Turn on <i>Blind</i> to compare without knowing which is which.</p>
     cards.forEach(fresh);
   }
   function layout() {
+    stop();
     const blind = $('blind').checked;
     if (blind) cards.sort(() => Math.random() - 0.5);
     else cards.sort((x, y) => x.id.localeCompare(y.id));
@@ -201,10 +241,9 @@ Turn on <i>Blind</i> to compare without knowing which is which.</p>
       const el = document.createElement('div');
       el.className = 'card';
       el.innerHTML = `<div class="head"><h2>${blind ? 'Tune ' + 'XY'[k] : c.name}</h2><span class="sp"></span>
-        <button class="go play">▶ Play</button><button class="stop">■</button><button class="new">New</button></div>
+        <button class="go play">▶ Play</button><button class="new">New</button></div>
         <div class="info ${blind ? 'hidden' : ''}"></div><div class="music"></div>`;
       el.querySelector('.play').onclick = () => play(c);
-      el.querySelector('.stop').onclick = stop;
       el.querySelector('.new').onclick = () => fresh(c);
       $('cards').appendChild(el);
       c.el = el;
@@ -220,6 +259,7 @@ Turn on <i>Blind</i> to compare without knowing which is which.</p>
     draw(c);
   }
   function draw(c) {
+    if (player?.card === c) stop();
     c.el.querySelector('.info').textContent = c.note;
     c.el.querySelector('.music').innerHTML = c.lines.map((ev, L) => lineSVG(ev, level, c.id + L)).join('');
   }

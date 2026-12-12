@@ -74,6 +74,17 @@ export function sendNote(note, { channel = 0, velocity = 80, atMs, durMs = 80 } 
   return access.outputs.size > 0;
 }
 
+// Silences the piano now: drops notes still queued to be sent, then turns off the given
+// notes and sends "all notes off" (for anything missed).
+export function allNotesOff(notes = [], channel = 0) {
+  if (!access) return;
+  for (const out of access.outputs.values()) {
+    out.clear?.();
+    for (const n of notes) out.send([0x80 | channel, n, 0]);
+    out.send([0xb0 | channel, 123, 0]);
+  }
+}
+
 // Sounds to try for a metronome click through the piano.
 export const CLICK_SOUNDS = {
   // The very top key (C8): short and percussive. Beat 1 is the same key, played harder.
