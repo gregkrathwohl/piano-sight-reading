@@ -18,8 +18,15 @@ body {
   -webkit-user-select: none;
   user-select: none;
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  overscroll-behavior: none;
 }
-button { font: inherit; color: inherit; cursor: pointer; }
+html { overscroll-behavior: none; }
+button { font: inherit; color: inherit; cursor: pointer; position: relative; }
+/* A pressed button drops 2px. Keep its hit area where it started, so letting go
+   near the top edge still counts as a tap. */
+button:active::before { content: ""; position: absolute; inset: -4px -2px -2px; }
 .hidden { display: none !important; }
 
 /* Chunky buttons */
