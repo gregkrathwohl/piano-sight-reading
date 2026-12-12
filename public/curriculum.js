@@ -64,6 +64,10 @@ const QH = ['quarters', 'halves'];
 const BASIC = ['quarters', 'halves', 'eighths', 'rests'];
 const ALL = ['quarters', 'halves', 'rests', 'eighths', 'dottedHalf', 'dottedQuarter'];
 const lv = (range, leap, rhythm, bpm, title, tip) => ({ range, leap, rhythm, bpm, title, tip });
+// busy: how many notes a bar should have on average (the last bar of each line aside).
+// Without it, a level aims for the average of its rhythms, so rounds don't swing from
+// all half notes to all eighths. Reviews aim higher: mostly eighths and faster.
+const busy = (st, notesPerBar) => ({ ...st, busy: notesPerBar });
 
 // Part 1: the key of C, one new thing at a time.
 const C_LESSONS = [
@@ -88,7 +92,7 @@ const C_LESSONS = [
   lv([0, 7], 3, ALL, 70, 'All the rhythms'),
   lv([-3, 4], 2, QH, 70, 'Below the tonic', 'below'),
   lv([-3, 7], 3, BASIC, 75, 'Low to high'),
-  lv([-3, 7], 4, ALL, 75, 'C major review'),
+  busy(lv([-3, 7], 4, ALL, 75, 'C major review'), 4.4),
 ];
 
 // Scale degree (0 = tonic, 0–6) of the key's newest sharp or flat, or null for no accidentals.
@@ -117,8 +121,8 @@ const keyLessons = (key, extras = []) => {
     lv([0, 7], 2, ['quarters', 'halves', 'eighths'], 70, `${name}: eighth notes`),
     { ...lv([-3, 7], 4, ['quarters', 'halves', 'eighths'], 70, `${name}: arpeggios`), style: 'arpeggio', tip: 'arpeggio' },
     lv([0, 7], 3, ALL, 75, `${name}: dotted rhythms`),
-    lv([-3, 7], 4, [...ALL, ...extras], 75, `${name}: low to high`),
-    lv([-3, 7], 4, [...ALL, ...extras], 80, `${name} review`),
+    busy(lv([-3, 7], 4, [...ALL, ...extras], 75, `${name}: low to high`), 4),
+    busy(lv([-3, 7], 4, [...ALL, ...extras], 80, `${name} review`), 4.6),
   ].map((st) => ({ ...st, key }));
 };
 
@@ -145,7 +149,7 @@ const RANGE = [
 const SYNCOPATION = [
   lv([0, 4], 2, ['quarters', 'eighths', 'syncopation'], 65, 'Off the beat', 'sync'),
   lv([0, 7], 3, ['quarters', 'halves', 'eighths', 'syncopation'], 70, 'Syncopation across the octave'),
-  lv([-3, 7], 4, [...ALL, 'syncopation', 'sixteenths'], 80, 'Everything in C, faster'),
+  busy(lv([-3, 7], 4, [...ALL, 'syncopation', 'sixteenths'], 80, 'Everything in C, faster'), 4.6),
 ];
 
 const MASTERY_KEYS = ['C', 'Am', 'G', 'Em', 'F', 'Dm', 'D', 'Bm', 'Bb', 'Gm', 'A', 'Fsm', 'Eb', 'Cm', 'E', 'Ab'];
@@ -263,6 +267,7 @@ function stageFor(n) {
     range: round % 2 ? [-5, 10] : [-3, 9],
     leap: round % 2 ? 7 : 5,
     rhythm: EVERYTHING,
+    busy: 4.6,
     bpm: Math.min(120, 80 + round * 5),
     title: `${KEYS[key].name}: ${round % 2 ? 'wide and fast' : 'everything'}`,
     unit: `Review, round ${round + 1}`,
@@ -368,6 +373,7 @@ export function levelFor(path, n) {
     hi: tonicStep + st.range[1],
     leap: st.leap,
     patterns: rhythmPatterns(st.rhythm),
+    busy: st.busy ?? null, // notes per bar to aim for (null: the average of the patterns)
     cadences: cadence,
     bpm: st.bpm,
     title: st.title,

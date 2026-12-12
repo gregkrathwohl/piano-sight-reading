@@ -77,6 +77,21 @@ export function lineComposer(level) {
   let runDir = 1; // direction of the current sixteenth run
   const lastUsed = {}; // degree -> when it was last played (in notes)
 
+  // How busy the bars are. Each bar's rhythm is picked to keep the running count of notes
+  // near the level's target, so one round isn't all half notes and the next all eighths.
+  const noteCount = (pattern) => parseRhythm(pattern).filter((e) => !e.rest).length;
+  const target = level.busy ?? level.patterns.reduce((a, p) => a + noteCount(p), 0) / level.patterns.length;
+  let barsSoFar = 0;
+  let notesSoFar = 0;
+  function pickPattern() {
+    const want = target * (barsSoFar + 1) - notesSoFar; // what this bar needs to get back on track
+    const weights = level.patterns.map((p) => Math.exp(-((noteCount(p) - want) ** 2) / 2));
+    let r = Math.random() * weights.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < weights.length; i++) if ((r -= weights[i]) <= 0) return level.patterns[i];
+    return level.patterns[level.patterns.length - 1];
+  }
+  const countBar = (pattern) => { barsSoFar++; notesSoFar += noteCount(pattern); };
+
   // Weighted choice of the next degree.
   function choose(chord, strong, maxLeap) {
     const opts = [];
@@ -207,11 +222,20 @@ export function lineComposer(level) {
     let prog, rhythms;
     if (answer) {
       prog = [question.prog[0], question.prog[1], ...pick(mode.answerEnds)];
-      rhythms = [question.rhythms[0], question.rhythms[1], pick(level.patterns), pick(level.cadences)];
+      countBar(question.rhythms[0]);
+      countBar(question.rhythms[1]);
+      const r3 = pickPattern();
+      countBar(r3);
+      rhythms = [question.rhythms[0], question.rhythms[1], r3, pick(level.cadences)];
     } else {
       prog = pick(mode.questions);
-      const r1 = pick(level.patterns);
-      rhythms = [r1, Math.random() < 0.6 ? r1 : pick(level.patterns), pick(level.patterns), pick(level.cadences)];
+      const r1 = pickPattern();
+      countBar(r1);
+      const r2 = Math.random() < 0.6 ? r1 : pickPattern();
+      countBar(r2);
+      const r3 = pickPattern();
+      countBar(r3);
+      rhythms = [r1, r2, r3, pick(level.cadences)];
     }
     const parsed = rhythms.map(parseRhythm);
 
