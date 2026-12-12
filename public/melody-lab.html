@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Melody lab</title>
+<style>
+  @font-face { font-family: 'Noto Music'; src: url('fonts/NotoMusic.woff2') format('woff2'); font-display: block; }
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 20px; background: #f6f3ee; color: #222; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  p.lead { margin: 0 0 14px; color: #555; max-width: 900px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  button, select, input { font: inherit; border: none; border-radius: 8px; padding: 8px 12px; background: #e7e1d7; cursor: pointer; }
+  input[type=number] { width: 70px; cursor: text; }
+  button.go { background: #2b5fd9; color: #fff; }
+  button.preset.chosen { background: #3a3a3a; color: #fff; }
+  .card { background: #fff; border-radius: 12px; padding: 12px 16px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); max-width: 900px; }
+  .card h2 { font-size: 17px; margin: 0; }
+  .head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .head .sp { flex: 1; }
+  .info { font-size: 13px; color: #666; min-height: 18px; margin: 4px 0 2px; }
+  svg { display: block; width: 100%; height: auto; }
+  .clef { font-family: 'Noto Music', serif; }
+  .finger { font-size: 11px; fill: #555; font-family: system-ui, sans-serif; }
+  .tuplet { font-size: 12px; font-style: italic; font-family: serif; }
+  .hidden { display: none; }
+  #midi { font-size: 13px; color: #666; }
+</style>
+</head>
+<body>
+<h1>Melody lab</h1>
+<p class="lead">Two ways to make the same level's lines. <b>Current</b> is the game's composer today.
+<b>Seeded</b> starts from a library of hand-written 8-bar tunes (in scale degrees) and varies them to fit the level:
+key, range, rhythms, busyness, a bar swapped in from another tune. Each card shows 8 bars: a question line and its answer.
+Turn on <i>Blind</i> to compare without knowing which is which.</p>
+
+<div class="bar" id="presets"></div>
+<div class="bar">
+  <select id="level"></select>
+  <select id="hand"><option value="right">Right hand</option><option value="left">Left hand</option></select>
+  <label>Tempo <input type="number" id="bpm" min="40" max="160"></label>
+  <label><input type="checkbox" id="fingers"> Fingers</label>
+  <label><input type="checkbox" id="blind"> Blind</label>
+  <button id="newBoth" class="go">New pair</button>
+  <button id="reveal" class="hidden">Reveal</button>
+  <span id="midi"></span>
+</div>
+<div id="cards"></div>
+
+<script type="module">
+  import * as S from './staff.js?v=dev';
+  import { levelFor, MAX_LEVEL, KEYS } from './curriculum.js?v=dev';
+  import { lineComposer } from './compose.js?v=dev';
+  import { seededComposer } from './lab/seeded.js?v=dev';
+  import { fingerLine } from './fingering.js?v=dev';
+  import { initMIDI, hasOutput, sendNote } from './midi.js?v=dev';
+
+  const $ = (id) => document.getElementById(id);
+  const PRESETS = [
+    [5, 'C: five fingers, half notes'],
+    [11, 'C: the whole octave'],
+    [19, 'C: all the rhythms'],
+    [30, 'G major: low to high'],
+    [null, 'A minor review', (lv) => lv.unit === 'A minor' && /review/.test(lv.title)],
+    [null, 'D major review', (lv) => lv.unit === 'D major' && /review/.test(lv.title)],
+  ];
+  const levels = [];
+  for (let n = 1; n <= MAX_LEVEL; n++) levels.push(levelFor('right', n));
+  for (const p of PRESETS) if (p[0] === null) p[0] = levels.find(p[2]).n;
+  $('level').innerHTML = levels.map((lv) => `<option value="${lv.n}">${lv.n}. ${lv.unit ? lv.unit + ' · ' : ''}${lv.title}</option>`).join('');
+  $('presets').innerHTML = PRESETS.map(([n, label]) => `<button class="preset" data-n="${n}">${label}</button>`).join('');
+
+  let midiOk = false;
+  initMIDI(() => {}, (st) => {
+    midiOk = st.outputs.length > 0;
+    $('midi').textContent = midiOk ? `Plays through ${st.outputs[0]}` : 'No piano connected: plays on this device';
+  });
+
+  // ---------- Drawing ----------
+  const W = 840;
+  const noteRoom = (dur) => 0.55 + 0.45 * dur;
+  function lineSVG(events, level, key) {
+    const clef = level.clef;
+    const [vy, vh] = S.VIEW_Y[clef];
+    const [y1, y2] = clef === 'bass' ? [S.yBass(26), S.yBass(18)] : [S.yTreble(38), S.yTreble(30)];
+    const ks = S.keySignature(clef, KEYS[level.key].count, 58);
+    const left = 62 + ks.width + 8;
+    const barW = (W - 10 - left) / 4;
+    let html = S.staffLines(clef, 10, W - 10) + ks.html;
+    for (let k = 1; k <= 4; k++) html += `<line x1="${left + k * barW}" x2="${left + k * barW}" y1="${y1}" y2="${y2}" stroke="#333" stroke-width="1.4"/>`;
+    for (let b = 0; b < 4; b++) {
+      const inBar = events.filter((e) => Math.floor(e.t / 4 + 1e-6) === b);
+      const total = inBar.reduce((a, e) => a + noteRoom(e.dur), 0);
+      let used = 0;
+      for (const e of inBar) { e.x = left + b * barW + 18 + (used / total) * (barW - 18); used += noteRoom(e.dur); }
+    }
+    const mid = clef === 'bass' ? 22 : 34;
+    const groups = new Map();
+    for (const e of events) if (e.beam && e.note) (groups.get(e.beam) || groups.set(e.beam, []).get(e.beam)).push(e);
+    const beamOf = new Map();
+    for (const g of groups.values()) {
+      if (g.length < 2) continue;
+      const ys = g.map((e) => S.noteY(clef, e.note.step));
+      const up = g.reduce((a, e) => a + e.note.step, 0) / g.length < mid;
+      const six = g[0].dur === 0.25;
+      const tip = up ? Math.min(...ys) - (six ? 44 : 36) : Math.max(...ys) + (six ? 44 : 36);
+      g.forEach((e, i) => beamOf.set(e, { up, tip, first: i === 0, last: g[g.length - 1], levels: six ? 2 : 1, triplet: g.length === 3 }));
+    }
+    events.forEach((e, i) => {
+      let g = '';
+      if (!e.note) g = S.rest(e.x, clef, e.dur);
+      else {
+        const step = e.note.step, y = S.noteY(clef, step), b = beamOf.get(e);
+        const up = b ? b.up : S.stemUp(clef, step);
+        const onLine = (step - (clef === 'bass' ? 18 : 30)) % 2 === 0;
+        const shape = S.noteShape(e.x, y, up, e.dur, { stemTo: b?.tip ?? null, flag: !b, onLine });
+        g = S.ledgerLines(clef, step, e.x) + shape.html;
+        if (b?.first) {
+          const sx = (x) => (up ? x + 6.8 : x - 6.8);
+          for (let k = 0; k < b.levels; k++) g += S.beam(sx(e.x) - 0.8, sx(b.last.x) + 0.8, b.tip, up, k);
+          if (b.triplet) g += `<text x="${(sx(e.x) + sx(b.last.x)) / 2}" y="${up ? b.tip - 6 : b.tip + 16}" text-anchor="middle" class="tuplet">3</text>`;
+        }
+        if ($('fingers').checked && e.finger) g += S.fingering(e.x, y, up, e.finger, shape.tip);
+      }
+      html += `<g data-k="${key}-${i}" style="color:#111">${g}</g>`;
+    });
+    return `<svg viewBox="0 ${vy} ${W} ${vh}">${html}</svg>`;
+  }
+
+  function addFingers(lines, level) {
+    let prev = null;
+    for (const events of lines) {
+      const notes = events.filter((e) => e.note);
+      const fh = level.fixedHand;
+      const f = fh ? notes.map((e) => (fh.side === 'right' ? e.note.step - fh.lo + 1 : 5 - (e.note.step - fh.lo)))
+        : fingerLine(notes.map((e) => e.note.step), level.path, prev);
+      notes.forEach((e, i) => { e.finger = f[i]; });
+      if (notes.length) prev = { step: notes[notes.length - 1].note.step, finger: f[f.length - 1] };
+    }
+  }
+
+  // ---------- Sound ----------
+  let audio = null;
+  let timers = [];
+  function tone(midi, at, dur) {
+    audio ||= new AudioContext();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.type = 'triangle';
+    o.frequency.value = 440 * Math.pow(2, (midi - 69) / 12);
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(0.28, at + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.08, at + Math.min(0.3, dur * 0.5));
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur + 0.08);
+    o.connect(g).connect(audio.destination);
+    o.start(at); o.stop(at + dur + 0.1);
+  }
+  function stop() { timers.forEach(clearTimeout); timers = []; document.querySelectorAll('g[data-k]').forEach((g) => (g.style.color = '#111')); }
+  function play(card) {
+    stop();
+    const spb = 60 / Number($('bpm').value || card.level.bpm);
+    const startMs = performance.now() + 250;
+    if (!midiOk) { audio ||= new AudioContext(); audio.resume(); }
+    const t0 = audio ? audio.currentTime + 0.25 : 0;
+    card.lines.forEach((events, L) => events.forEach((e, i) => {
+      if (!e.note) return;
+      const beat = L * 16 + e.t;
+      const durMs = e.dur * spb * 1000 * 0.92;
+      if (midiOk && hasOutput()) sendNote(e.note.midi, { atMs: startMs + beat * spb * 1000, durMs, velocity: 72 });
+      else tone(e.note.midi, t0 + beat * spb, e.dur * spb * 0.92);
+      const el = card.el.querySelector(`g[data-k="${card.id}${L}-${i}"]`);
+      timers.push(setTimeout(() => { if (el) el.style.color = '#2b5fd9'; }, 250 + beat * spb * 1000));
+      timers.push(setTimeout(() => { if (el) el.style.color = '#111'; }, 250 + (beat + e.dur) * spb * 1000));
+    }));
+  }
+
+  // ---------- Cards ----------
+  let level = null;
+  let cards = [];
+  function setup() {
+    stop();
+    const n = Number($('level').value);
+    level = levelFor($('hand').value, n);
+    $('bpm').value = level.bpm;
+    document.querySelectorAll('.preset').forEach((b) => b.classList.toggle('chosen', Number(b.dataset.n) === n));
+    const current = lineComposer(level);
+    const seeded = seededComposer(level);
+    cards = [
+      { id: 'a', name: 'Current composer', make: current },
+      { id: 'b', name: 'Seeded tunes + variations', make: seeded },
+    ];
+    layout();
+    cards.forEach(fresh);
+  }
+  function layout() {
+    const blind = $('blind').checked;
+    if (blind) cards.sort(() => Math.random() - 0.5);
+    else cards.sort((x, y) => x.id.localeCompare(y.id));
+    $('reveal').classList.toggle('hidden', !blind);
+    $('cards').innerHTML = '';
+    cards.forEach((c, k) => {
+      const el = document.createElement('div');
+      el.className = 'card';
+      el.innerHTML = `<div class="head"><h2>${blind ? 'Tune ' + 'XY'[k] : c.name}</h2><span class="sp"></span>
+        <button class="go play">▶ Play</button><button class="stop">■</button><button class="new">New</button></div>
+        <div class="info ${blind ? 'hidden' : ''}"></div><div class="music"></div>`;
+      el.querySelector('.play').onclick = () => play(c);
+      el.querySelector('.stop').onclick = stop;
+      el.querySelector('.new').onclick = () => fresh(c);
+      $('cards').appendChild(el);
+      c.el = el;
+      if (c.lines) draw(c);
+    });
+  }
+  function fresh(c) {
+    stop();
+    c.lines = [c.make(), c.make()];
+    c.note = c.make.info ? (c.make.info.seed ? `Seed ${c.make.info.seed}` : '') + (c.make.info.notes.length ? ' · ' + c.make.info.notes.join(' · ') : '')
+      : `${level.keyName} · random within the level's rules`;
+    addFingers(c.lines, level);
+    draw(c);
+  }
+  function draw(c) {
+    c.el.querySelector('.info').textContent = c.note;
+    c.el.querySelector('.music').innerHTML = c.lines.map((ev, L) => lineSVG(ev, level, c.id + L)).join('');
+  }
+
+  $('level').onchange = setup;
+  $('hand').onchange = setup;
+  $('fingers').onchange = () => cards.forEach(draw);
+  $('blind').onchange = layout;
+  $('reveal').onclick = () => {
+    cards.forEach((c) => { c.el.querySelector('h2').textContent += ` = ${c.name}`; c.el.querySelector('.info').classList.remove('hidden'); });
+  };
+  $('newBoth').onclick = () => { if ($('blind').checked) layout(); cards.forEach(fresh); };
+  $('presets').onclick = (e) => { const n = e.target.dataset?.n; if (n) { $('level').value = n; setup(); } };
+  $('level').value = PRESETS[2][0];
+  setup();
+</script>
+</body>
+</html>
