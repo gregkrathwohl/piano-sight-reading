@@ -48,6 +48,13 @@ export const SEEDS = [
   { id: 'O12', mode: 'major', tune: '5q 4q 3q 4q | 5q 7q 6h | 4q 3q 2q 3q | 4w || 5q 4q 3q 4q | 5q 7q 6q 5q | 4q 2q 3q 1q | 0w' },
   { id: 'O13', mode: 'any', tune: '0q 1q 2q 4q | 3dq 2e 1h | 2q 3q 4q 6q | 5dq 4e 4h || 7q 6q 5q 4q | 3dq 4e 2h | 3q 2q 1q 2q | 0w' },
 
+  { id: 'O14', mode: 'any', tune: '0q 1q 2q 3q | 4q 5q 6h | 7q 6q 5q 4q | 3q 2q 1h || 0q 1q 2q 3q | 4q 5q 6q 7q | 5q 4q 3q 2q | 1q 2q 0h' },
+  { id: 'O15', mode: 'major', tune: '4q 5q 6q 7q | 6q 4q 5h | 3q 4q 5q 3q | 2h 1h || 4q 5q 6q 7q | 6q 4q 5q 3q | 2q 3q 1q 2q | 0w' },
+  { id: 'O16', mode: 'any', tune: '7h 6q 5q | 4h 5q 3q | 4q 5q 6q 5q | 4w || 5q 6q 7q 6q | 5q 4q 3h | 2q 4q 3q 1q | 2q 1q 0h' },
+  { id: 'O17', mode: 'major', tune: '2q 3q 4q 2q | 3q 4q 5h | 6q 5q 4q 6q | 5w || 7q 6q 5q 7q | 6q 5q 4h | 3q 2q 1q 3q | 2q 1q 0h' },
+  { id: 'O18', mode: 'major', tune: '0dq 1e 2q 4q | 5dq 4e 3h | 4dq 5e 6q 7q | 6q 4q 3q 2q || 0dq 1e 2q 4q | 5dq 4e 3h | 2dq 3e 4q 2q | 1q 2q 0h' },
+  { id: 'O19', mode: 'major', tune: '0q 2q 4e 5e 6q | 7h 5h | 6e 5e 4e 3e 4q 2q | 3h 1h || 0q 2q 4e 5e 6q | 7h 5h | 6e 5e 4e 3e 2q 3q | 1q 2q 0h' },
+
   // ---- Below the tonic: degrees -3..7 ----
   { id: 'B1', mode: 'any', tune: '-3q 0q 2q 1q | 0q -1q 0h | 1q 2q 3q 2q | 1q -1q -3h || -3q 0q 2q 1q | 0q -1q 0q 2q | 4q 3q 2q 1q | 0w' },
   { id: 'B2', mode: 'any', tune: '0q -1q -2q -3q | -2q 0q 2h | 1q 0q -1q 0q | 1h -3h || 0q -1q -2q -3q | -2q 0q 2q 4q | 3q 1q 2q -1q | 0w' },
@@ -61,5 +68,11 @@ export const SEEDS = [
   { id: 'M2', mode: 'minor', tune: '4q 4q 5q 4q | 3q 2q 2h | 3q 2q 1q 2q | 4w || 4q 4q 5q 4q | 3q 2q 2q 1q | 0q 2q 1q -1q | 0w' },
   { id: 'M3', mode: 'minor', tune: '0dq 1e 2q 0q | 4dq 3e 2h | 1dq 2e 3q 1q | 4w || 0dq 1e 2q 0q | 4dq 3e 2q 4q | 3q 2q 1q -1q | 0w' },
   { id: 'M4', mode: 'minor', tune: '4q 3e 2e 1q 2q | 0q 2q 4h | 5e 4e 3e 2e 3q 1q | 2q 3q 4h || 4q 3e 2e 1q 2q | 0q 2q 4q 7q | 6e 5e 4e 3e 2q 1q | 0w' },
+  { id: 'M6', mode: 'minor', tune: '0q 2q 4q 5q | 4q 3q 2h | 3q 4q 5q 7q | 6q 5q 4q 2q || 0q 2q 4q 5q | 4q 3q 2q 1q | 2q 4q 3q 1q | 0w' },
+  { id: 'M7', mode: 'minor', tune: '7q 6q 5q 4q | 3q 4q 5h | 4q 3q 2q 1q | 2w || 4q 5q 6q 7q | 6q 5q 4h | 3q 1q 2q 1q | 0w' },
+  { id: 'M8', mode: 'minor', tune: '4q 2q 0q 2q | 4q 5q 4h | 3q 2q 1q 2q | 3q 4q 1h || 4q 2q 0q 2q | 4q 7q 6q 5q | 4q 3q 2q 1q | 0w' },
+  { id: 'M9', mode: 'minor', tune: '0q 1e 2e 3q 4q | 5dq 4e 3h | 4q 5e 6e 7q 5q | 4w || 7q 6e 5e 4q 2q | 3dq 2e 1h | 2q 3e 2e 1q 2q | 0w' },
+  { id: 'M10', mode: 'minor', tune: '2q 1q 0q 3q | 2q 1q 2h | 3q 4q 5q 7q | 4w || 2q 1q 0q 3q | 2q 1q 2q 4q | 5q 4q 3q 1q | 0w' },
+  { id: 'M11', mode: 'minor', tune: '0q 1q 2q 3q | 4q 3q 2h | 3q 4q 5q 6q | 7q 6q 4h || 4q 5q 6q 5q | 4q 3q 2h | 3q 2q 1q 2q | 0w' },
   { id: 'M5', mode: 'minor', tune: '0q 2q 4q 2q | 5h 4h | 3q 2q 1q 3q | 2q 1q -1h || 0q 2q 4q 2q | 5h 4q 7q | 6q 4q 2q 1q | 0w' },
 ];

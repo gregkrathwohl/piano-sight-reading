@@ -1,6 +1,7 @@
-// Prototype: melodies from a library of seed tunes, varied so the same seed rarely
-// looks the same twice. A drop-in for compose.js's lineComposer: seededComposer(level)
+// Melodies from a library of seed tunes (seeds.js), varied so the same seed rarely looks
+// the same twice. Used by compose.js for tune levels: seededComposer(level, bars, fallback)
 // returns nextLine() -> 16 beats of events [{ t, dur, note (null for a rest), beam }].
+// fallback(level, bars) is the rule-based composer, used when no seed fits.
 //
 // For each pair of lines (8 bars) it:
 //   1. picks a seed that suits the level: right mode, fits the range (moved by an octave
@@ -15,10 +16,9 @@
 //      or neighbor note (or sixteenth runs, triplets), or pairs merge into half notes.
 //      Bars that were the same in the seed stay the same, so the tune keeps its shape.
 //   5. checks the result (range, jumps, ends on the tonic) and tries again if it fails.
-// Levels no seed fits (three or four notes, scale and arpeggio drills) use the current composer.
+// If no seed fits the level (or it's a scale or arpeggio drill), the rule-based composer is used.
 
-import { makeNote } from '../notes.js?v=dev';
-import { lineComposer } from '../compose.js?v=dev';
+import { makeNote } from './notes.js?v=dev';
 import { SEEDS } from './seeds.js?v=dev';
 
 const LEN = { w: 4, h: 2, q: 1, e: 0.5, s: 0.25, t: 1 / 3, dh: 3, dq: 1.5 };
@@ -57,13 +57,13 @@ const barKey = (bar) => bar.map((n) => `${n.d}:${n.dur.toFixed(3)}`).join(' ');
 const pitches = (bars) => bars.flat().filter((n) => n.d !== null).map((n) => n.d);
 const countNotes = (bars) => bars.reduce((a, b) => a + b.filter((n) => n.d !== null).length, 0);
 
-export function seededComposer(level, bars = Infinity) {
+export function seededComposer(level, bars = Infinity, fallbackComposer) {
   const lo = level.lo - level.tonicStep;
   const hi = level.hi - level.tonicStep;
   const V = vocab(level);
   const noteCount = (p) => p.split(' ').reduce((a, tok) => a + (tok === 'ee' ? 2 : tok === 'ssss' ? 4 : tok === 'ttt' ? 3 : tok === 'r' || tok === 'hr' ? 0 : 1), 0);
   const target = level.busy ?? level.patterns.reduce((a, p) => a + noteCount(p), 0) / level.patterns.length;
-  const fallback = lineComposer(level, bars);
+  let fallback = null;
   const recent = [];
   let pending = []; // lines composed but not handed out yet
   let lastDeg = null; // last note of the previous seed, for the jump into the next one
@@ -421,6 +421,7 @@ export function seededComposer(level, bars = Infinity) {
       if (!res) {
         info.seed = null;
         info.notes = ['no seed fits this level: current composer'];
+        fallback ||= fallbackComposer(level, bars);
         return fallback();
       }
       info.seed = res.seed;

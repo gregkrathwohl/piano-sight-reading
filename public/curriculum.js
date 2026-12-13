@@ -68,6 +68,9 @@ const lv = (range, leap, rhythm, bpm, title, tip) => ({ range, leap, rhythm, bpm
 // Without it, a level aims for the average of its rhythms, so rounds don't swing from
 // all half notes to all eighths. Reviews aim higher: mostly eighths and faster.
 const busy = (st, notesPerBar) => ({ ...st, busy: notesPerBar });
+// A tune level: the same notes and rhythms as the level before it, but the lines come
+// from real tunes (seeds.js) instead of being made up note by note.
+const tune = (st, title) => ({ ...st, title, tune: true, tip: 'tune' });
 
 // Part 1: the key of C, one new thing at a time.
 const C_LESSONS = [
@@ -121,6 +124,7 @@ const keyLessons = (key, extras = []) => {
     lv([0, 7], 2, ['quarters', 'halves', 'eighths'], 70, `${name}: eighth notes`),
     { ...lv([-3, 7], 4, ['quarters', 'halves', 'eighths'], 70, `${name}: arpeggios`), style: 'arpeggio', tip: 'arpeggio' },
     lv([0, 7], 3, ALL, 75, `${name}: dotted rhythms`),
+    tune(lv([0, 7], 3, ALL, 75), `${name}: a tune`),
     busy(lv([-3, 7], 4, [...ALL, ...extras], 75, `${name}: low to high`), 4),
     busy(lv([-3, 7], 4, [...ALL, ...extras], 80, `${name} review`), 4.6),
   ].map((st) => ({ ...st, key }));
@@ -164,11 +168,11 @@ const S16 = ['sixteenths'];
 const S16S = ['sixteenths', 'syncopation'];
 const S16ST = ['sixteenths', 'syncopation', 'triplets'];
 
-// Units before the keys: the path through C. These stay fixed, so saved stars keep their meaning.
+// Units before the keys: the path through C, with a tune level after the octave and after the rhythms.
 const C_UNITS = [
   ...unit('First notes', C_LESSONS.slice(0, 8)),
-  ...unit('The octave', C_LESSONS.slice(8, 13)),
-  ...unit('Rhythm', C_LESSONS.slice(13, 19)),
+  ...unit('The octave', [...C_LESSONS.slice(8, 13), tune(C_LESSONS[10], 'A tune across the octave')]),
+  ...unit('Rhythm', [...C_LESSONS.slice(13, 19), tune(C_LESSONS[18], 'A tune with all the rhythms')]),
   ...unit('Low and high', C_LESSONS.slice(19)),
 ];
 const STAGES = [
@@ -197,15 +201,18 @@ const OLD_UNITS = [
   ['Syncopation', 3], ['E minor', 5], ['D minor', 5], ['Triplets', 3], ['A major', 5], ['E♭ major', 5], ['Scales', 2],
   ['B minor', 5], ['G minor', 5], ['E major', 5], ['A♭ major', 5], ['F♯ minor', 5], ['C minor', 5],
 ];
-const OLD_LESSONS = C_UNITS.length + OLD_UNITS.reduce((a, [, c]) => a + c, 0);
+// V3 numbers count the levels without the tune levels (added later; see migrateLevelV4).
+const V3_STAGES = STAGES.filter((st) => !st.tune);
+const V3_C = C_UNITS.filter((st) => !st.tune).length;
+const OLD_LESSONS = V3_C + OLD_UNITS.reduce((a, [, c]) => a + c, 0);
 export function migrateLevelV3(n) {
-  if (n <= C_UNITS.length) return n;
-  if (n > OLD_LESSONS) return Math.min(MAX_LEVEL, STAGES.length + (n - OLD_LESSONS));
-  let k = n - C_UNITS.length - 1;
+  if (n <= V3_C) return n;
+  if (n > OLD_LESSONS) return Math.min(V3_STAGES.length + 2 * MASTERY_KEYS.length, V3_STAGES.length + (n - OLD_LESSONS));
+  let k = n - V3_C - 1;
   for (const [name, count] of OLD_UNITS) {
     if (k < count) {
-      const start = STAGES.findIndex((st) => st.unit === name);
-      const size = STAGES.filter((st) => st.unit === name).length;
+      const start = V3_STAGES.findIndex((st) => st.unit === name);
+      const size = V3_STAGES.filter((st) => st.unit === name).length;
       // The last old level maps to the last new one; earlier ones spread in between.
       return start + 1 + (count === 1 ? 0 : Math.round((k * (size - 1)) / (count - 1)));
     }
@@ -213,6 +220,15 @@ export function migrateLevelV3(n) {
   }
   return n;
 }
+
+// Tune levels were slotted in between existing levels. Level n from before them moves to
+// where that same level is now.
+const V3_TO_NOW = STAGES.map((st, i) => (st.tune ? 0 : i + 1)).filter(Boolean);
+export function migrateLevelV4(n) {
+  if (n <= V3_TO_NOW.length) return V3_TO_NOW[n - 1];
+  return Math.min(MAX_LEVEL, n + (STAGES.length - V3_TO_NOW.length));
+}
+export const isTuneLevel = (n) => n <= STAGES.length && !!STAGES[n - 1].tune;
 
 const TIPS = {
   three: 'Put your thumb on the first note and keep one finger on each key. Play one note on each click, and keep going even if you miss one.',
@@ -234,6 +250,7 @@ const TIPS = {
   tripletVsEighth: 'Now triplets and eighth notes both show up. Eighths split a click in two ("1 +"), triplets in three ("1-trip-let"). Check for the 3 before you play.',
   scale: 'Scale runs: long lines of steps, up and down the key. Use the fingering to keep going without running out of fingers: the thumb tucks under on the way up and a finger crosses over on the way down.',
   arpeggio: 'Arpeggios: the notes of a chord played one at a time, like 1-3-5 of the key. Your hand stretches over every other key, so read the shape: line-line-line or space-space-space on the staff.',
+  tune: 'This level plays real tunes instead of lines made up note by note: phrases that ask and answer, and bars that come back. Look for the patterns. The second line often starts like the first, so once you\'ve read it, you know what\'s coming.',
   sync: 'Syncopation: a note that starts on the "+" and holds across the beat. Keep counting "1 + 2 +" and feel where the beat is, even when you don\'t play on it.',
 };
 
@@ -334,6 +351,7 @@ function whatsNew(n, st, tonicStep) {
     if (st.key !== was.key) news.push(`Back to ${KEYS[st.key].name}`);
     else if (st.range[1] - st.range[0] > was.range[1] - was.range[0]) news.push(`Now across ${st.range[1] - st.range[0] + 1} notes`);
   }
+  if (st.tune) return 'Real tunes, with the notes and rhythms you know';
   if (st.style === 'scale') news.unshift('Scale runs: long lines of steps');
   if (st.style === 'arpeggio') news.unshift('Arpeggios: the notes of each chord, one at a time');
   if (!news.length) news.push('Putting it together');
@@ -379,6 +397,7 @@ export function levelFor(path, n) {
     title: st.title,
     unit: st.unit,
     style: st.style || null, // 'scale' or 'arpeggio': the kind of melody
+    tune: !!st.tune, // lines come from the seed tunes
     desc: whatsNew(n, st, tonicStep),
     tip: st.tip === 'key' ? keyTip(st.key) : st.tip ? TIPS[st.tip] : null,
     // A five-note range is played in one fixed position: thumb (right) or pinky (left) on the lowest note.

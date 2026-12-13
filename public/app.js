@@ -2,7 +2,7 @@ import { initMIDI, midiName, CLICK_KEY, chosenClick, CLICK_SOUNDS, sendNote, pia
 import { $, show, starText, buildKeyboard, flashKey } from './ui.js?v=dev';
 import * as S from './staff.js?v=dev';
 import { noteLabel, randomNote, fingerFor, LETTERS, parseNote } from './notes.js?v=dev';
-import { levelFor, MAX_LEVEL, migrateLevelV3 } from './curriculum.js?v=dev';
+import { levelFor, MAX_LEVEL, migrateLevelV3, migrateLevelV4, isTuneLevel } from './curriculum.js?v=dev';
 import { startCheck, stopCheck, checkNote, checkRunning } from './check.js?v=dev';
 import { INSTRUMENTS, instrumentSetup, fingeringSVG } from './instruments.js?v=dev';
 import { startMic, stopMic, micRunning } from './pitch.js?v=dev';
@@ -124,6 +124,18 @@ if (!progress.levelsV3) {
   progress.levelsV3 = true;
   localStorage.setItem(STORE_KEY, JSON.stringify(progress));
 }
+// Tune levels were added between existing levels: stars move to their level's new number.
+if (!progress.levelsV4) {
+  const move = (book) => Object.fromEntries(Object.entries(book || {}).map(([k, v]) => [migrateLevelV4(+k), v]));
+  for (const path of ['right', 'left']) {
+    progress.paths[path] = move(progress.paths[path]);
+    progress.tests[path] = move(progress.tests[path]);
+    if (progress.read.pick?.[path]) progress.read.pick[path] = migrateLevelV4(progress.read.pick[path]);
+  }
+  for (const h of progress.history) if (h.n) h.n = migrateLevelV4(h.n);
+  progress.levelsV4 = true;
+  localStorage.setItem(STORE_KEY, JSON.stringify(progress));
+}
 progress.fingers ??= true;
 const saveProgress = () => localStorage.setItem(STORE_KEY, JSON.stringify(progress));
 
@@ -139,7 +151,9 @@ const pathStars = (path, n) => progress.paths[path][n] || 0;
 const testStars = (path, n) => progress.tests[path][n] || 0;
 // Two stars in practice, or a silver medal in the test, opens the next level.
 // One star (or any medal) on a level opens the next.
-const pathUnlocked = (path, n) => n === 1 || pathStars(path, n - 1) >= 1 || testStars(path, n - 1) >= 1;
+const passed = (path, n) => pathStars(path, n) >= 1 || testStars(path, n) >= 1;
+// Tune levels were added later: if you'd already played past one, the levels after it stay open.
+const pathUnlocked = (path, n) => n === 1 || passed(path, n - 1) || (isTuneLevel(n - 1) && passed(path, n));
 // Read-ahead stars: both Notes and Rhythm must reach the bar, so the lower one decides.
 // 85+ in both passes the level (1 star), 90+ is 2 stars, 98+ is 3 stars.
 const STAR_BARS = [85, 90, 98];

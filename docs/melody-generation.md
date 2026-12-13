@@ -1,10 +1,20 @@
 # Melodies that sound like melodies: research and recommendation
 
+## What's in the game now
+
+17 **tune levels** were added between existing levels: one per key, after "dotted rhythms",
+and two in C (after "The whole octave" and "All the rhythms"). Each uses the same notes,
+jumps and rhythms as the level before it, but its lines come from the seed tunes
+(`level.tune`, checked in `compose.js`). Every other level, review levels included, is
+unchanged. Saved stars move to the new level numbers (`migrateLevelV4`, run once in
+`app.js`); anyone who had already played past a tune level isn't locked out by it.
+
+The rest of this file is the research that led here.
+
 Prototype: `public/melody-lab.html` (check out this branch and open `/melody-lab.html` on the dev server).
 It shows 8 bars from the current composer next to 8 bars from the seeded approach for any level,
 plays them (through the piano when one is connected) and has a Blind mode for a fair comparison.
-Files: `public/lab/seeds.js` (44 seed tunes), `public/lab/seeded.js` (the variation engine).
-Nothing in the live game changed.
+Files: `public/seeds.js` (56 seed tunes), `public/tunes.js` (the variation engine).
 
 ## How lines are made today
 
@@ -55,7 +65,7 @@ scale-run and arpeggio drills, which are better as rules anyway.
   (today it is only a preference), fingering checks on fixed-hand levels (already in range), tests.
   Roughly a day.
 
-## Changes in `compose.js`
+## Changes in `compose.js` (as first proposed; the tune levels above are the smaller version)
 
 - Move `seeds.js` and `seeded.js` into `public/` next to `compose.js`.
 - `lineComposer(level, bars)` keeps its signature and event format, so `readahead.js` needs no change.

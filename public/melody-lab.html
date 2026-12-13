@@ -28,7 +28,7 @@
 </style>
 </head>
 <body>
-<h1>Melody lab <small style="font-size:12px;color:#999;font-weight:400">v3</small></h1>
+<h1>Melody lab <small style="font-size:12px;color:#999;font-weight:400">v4</small></h1>
 <p class="lead">Two ways to make the same level's lines. <b>Current</b> is the game's composer today.
 <b>Seeded</b> starts from a library of hand-written 8-bar tunes (in scale degrees) and varies them to fit the level:
 key, range, rhythms, busyness, a note moved within its chord, a passing note changed. Each card shows 8 bars: a question line and its answer.
@@ -51,22 +51,22 @@ Turn on <i>Blind</i> to compare without knowing which is which.</p>
   import * as S from './staff.js?v=dev';
   import { levelFor, MAX_LEVEL, KEYS } from './curriculum.js?v=dev';
   import { lineComposer } from './compose.js?v=dev';
-  import { seededComposer } from './lab/seeded.js?v=lab3';
+  import { seededComposer } from './tunes.js?v=dev';
   import { fingerLine } from './fingering.js?v=dev';
-  import { initMIDI, hasOutput, sendNote, allNotesOff } from './midi.js?v=lab3';
+  import { initMIDI, hasOutput, sendNote, allNotesOff } from './midi.js?v=dev';
 
   const $ = (id) => document.getElementById(id);
   const PRESETS = [
-    [5, 'C: five fingers, half notes'],
-    [11, 'C: the whole octave'],
-    [19, 'C: all the rhythms'],
-    [30, 'G major: low to high'],
-    [null, 'A minor review', (lv) => lv.unit === 'A minor' && /review/.test(lv.title)],
-    [null, 'D major review', (lv) => lv.unit === 'D major' && /review/.test(lv.title)],
+    ['C: five fingers, half notes', (lv) => lv.title === 'Half notes'],
+    ['C: the whole octave', (lv) => lv.title === 'The whole octave'],
+    ['C: all the rhythms', (lv) => lv.title === 'All the rhythms'],
+    ['G major: low to high', (lv) => lv.title === 'G major: low to high'],
+    ['A minor review', (lv) => lv.title === 'A minor review'],
+    ['D major review', (lv) => lv.title === 'D major review'],
   ];
   const levels = [];
   for (let n = 1; n <= MAX_LEVEL; n++) levels.push(levelFor('right', n));
-  for (const p of PRESETS) if (p[0] === null) p[0] = levels.find(p[2]).n;
+  for (const p of PRESETS) p.unshift(levels.find(p[1]).n);
   $('level').innerHTML = levels.map((lv) => `<option value="${lv.n}">${lv.n}. ${lv.unit ? lv.unit + ' · ' : ''}${lv.title}</option>`).join('');
   $('presets').innerHTML = PRESETS.map(([n, label]) => `<button class="preset" data-n="${n}">${label}</button>`).join('');
 
@@ -225,8 +225,8 @@ Turn on <i>Blind</i> to compare without knowing which is which.</p>
     level = levelFor($('hand').value, n);
     $('bpm').value = level.bpm;
     document.querySelectorAll('.preset').forEach((b) => b.classList.toggle('chosen', Number(b.dataset.n) === n));
-    const current = lineComposer(level);
-    const seeded = seededComposer(level);
+    const current = lineComposer({ ...level, tune: false });
+    const seeded = seededComposer(level, Infinity, lineComposer);
     cards = [
       { id: 'a', name: 'Current composer', make: current },
       { id: 'b', name: 'Seeded tunes + variations', make: seeded },
