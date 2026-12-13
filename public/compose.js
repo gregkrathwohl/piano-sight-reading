@@ -7,6 +7,7 @@
 // and bar 2 often repeats bar 1's rhythm so the tune has a recognizable shape.
 
 import { makeNote } from './notes.js?v=dev';
+import { seededComposer } from './tunes.js?v=dev';
 
 // Chords as scale degrees (0 = tonic). Major keys use the upper-case-I set, minor keys
 // (natural minor, so no accidentals) the lower-case-i set.
@@ -60,7 +61,13 @@ function parseRhythm(pattern) {
 // bars: how long the round is (a multiple of 4, or Infinity). A finite round ends with a
 // small finale: the two bars before the last cadence are a little busier, and the rest a
 // little calmer, so the round as a whole is no harder.
+// Tune levels take their lines from the seed tunes (tunes.js); every other level uses
+// the rules below.
 export function lineComposer(level, bars = Infinity) {
+  return level.tune ? seededComposer(level, bars, ruleComposer) : ruleComposer(level, bars);
+}
+
+function ruleComposer(level, bars) {
   const lo = level.lo - level.tonicStep; // range in degrees
   const hi = level.hi - level.tonicStep;
   const center = (lo + hi) / 2;
