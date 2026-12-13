@@ -234,26 +234,29 @@ function hole(cx, cy, r, state) {
   return ring;
 }
 
-// The recorder lying sideways, mouthpiece on the left: thumb hole drawn apart, as it's on the back.
+// Drawn like a standard fingering chart: the recorder upright, mouthpiece at the top,
+// thumb hole 0 to the left of hole 1, holes 1–7 down the front (6 and 7 are double holes).
 function recorderSVG(h) {
-  let s = '<svg viewBox="0 0 330 74" class="fingerPic" xmlns="http://www.w3.org/2000/svg">';
-  s += '<rect x="44" y="22" width="280" height="30" rx="15" fill="#f4ead8" stroke="#c9b48f" stroke-width="2"/>';
-  s += '<path d="M4 28 L44 24 L44 50 L4 46 Z" fill="#f4ead8" stroke="#c9b48f" stroke-width="2"/>';
-  s += hole(22, 37, 9, h[0]);
-  s += '<text x="22" y="70" text-anchor="middle" class="fpLabel">thumb</text>';
-  const xs = [80, 112, 144, 192, 224, 256, 290];
+  let s = '<svg viewBox="0 0 180 290" class="fingerPic tall" xmlns="http://www.w3.org/2000/svg">';
+  s += '<path d="M62 6 L98 6 L94 44 L66 44 Z" fill="#f4ead8" stroke="#c9b48f" stroke-width="2"/>';
+  s += '<rect x="62" y="44" width="36" height="240" rx="10" fill="#f4ead8" stroke="#c9b48f" stroke-width="2"/>';
+  const ys = [78, 108, 138, 182, 212, 242, 270];
+  s += hole(30, 66, 9, h[0]);
+  s += '<text x="30" y="88" text-anchor="middle" class="fpNum">0</text>';
+  s += '<text x="30" y="100" text-anchor="middle" class="fpLabel">thumb</text>';
   for (let i = 0; i < 7; i++) {
-    const cx = xs[i];
+    const cy = ys[i];
     const st = h[i + 1];
     if (i >= 5) {
       // Double holes: a big and a small one; half covers just the small.
-      s += hole(cx - 5, 37, 6, st === 'o' ? 'o' : 'x') + hole(cx + 8, 37, 4, st === 'x' ? 'x' : 'o');
-    } else s += hole(cx, 37, 9, st);
+      s += hole(75, cy, 7, st === 'o' ? 'o' : 'x') + hole(89, cy, 4.5, st === 'x' ? 'x' : 'o');
+    } else s += hole(80, cy, 9, st);
+    s += `<text x="112" y="${cy + 4}" text-anchor="middle" class="fpNum">${i + 1}</text>`;
   }
-  s += '<text x="112" y="70" text-anchor="middle" class="fpLabel">left hand</text>';
-  s += '<text x="241" y="70" text-anchor="middle" class="fpLabel">right hand</text>';
-  s += '<text x="112" y="14" text-anchor="middle" class="fpNum">1 · 2 · 3</text>';
-  s += '<text x="241" y="14" text-anchor="middle" class="fpNum">4 · 5 · 6 · 7</text>';
+  s += '<path d="M124 70 L130 70 L130 146 L124 146" fill="none" stroke="#ccc" stroke-width="2"/>';
+  s += '<text x="136" y="112" class="fpLabel">left</text>';
+  s += '<path d="M124 174 L130 174 L130 278 L124 278" fill="none" stroke="#ccc" stroke-width="2"/>';
+  s += '<text x="136" y="230" class="fpLabel">right</text>';
   return s + '</svg>';
 }
 

@@ -207,11 +207,10 @@ function drawRun(clef, phrase, done) {
   showFingering(phrase[done] ?? null);
 }
 
-// The next phrase of a runs lesson, never the same one twice in a row.
+// The next phrase of a runs lesson, in the lesson's order: scales first, then arpeggios.
 function nextPhrase() {
   const runs = game.level.runs;
-  let k;
-  do k = Math.floor(Math.random() * runs.length); while (runs.length > 1 && k === game.phraseNo);
+  const k = (game.phraseNo + 1) % runs.length;
   game.phraseNo = k;
   game.phrase = runs[k].map(parseNote);
   game.pos = 0;
