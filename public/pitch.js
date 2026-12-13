@@ -9,13 +9,20 @@
 // How: every ~12 ms, take the last 2048 samples, halve the sample rate (averaging pairs),
 // and find the repeating period with the
 // McLeod "normalized square difference" method; a strong, clear period gives the pitch.
-// A note counts once the same pitch is heard on 2 checks in a row, so a squeak or a
-// pluck's first noisy moment doesn't count as a note.
+// A note counts once 2 checks in a row agree to within 25 cents, so a squeak or a
+// pluck's first noisy moment doesn't count as a note. (At a note's start the window is
+// part silence, part sound, and reads sharp: 926, 907, 891, then 889 Hz for an A of
+// 889 Hz. Two of those rounded to A♯ and counted as a wrong note.)
 
 let ctx = null;
 let stream = null;
 let timer = null;
 let meterFrame = null;
+let recorder = null; // records the round's sound, to check the detection afterwards
+let chunks = [];
+let log = []; // every check: [ms since start, rms, hz or 0, clarity]
+let t0 = 0;
+let heard = { hz: null, at: 0 }; // the latest clear pitch, for a tuner
 
 const SIZE = 2048;
 const MAX_HZ = 2400; // above a soprano recorder's high notes
@@ -23,12 +30,13 @@ const CLARITY = 0.85; // how clean the repetition must be (0..1)
 const ON_LEVEL = 0.012; // RMS needed to start a note
 const OFF_LEVEL = 0.006; // RMS below which a note has stopped
 const CONFIRM = 2; // checks in a row with the same pitch
+const AGREE_CENTS = 25; // how close those checks must be
 
 export const micRunning = () => !!stream;
 
-export async function startMic(onNote, onRelease = () => {}, onLevel = () => {}, { lowest = 40 } = {}) {
+export async function startMic(onNote, onRelease = () => {}, onLevel = () => {}, { lowest = 40, record = false } = {}) {
   const minHz = 0.9 * 440 * Math.pow(2, (lowest - 69) / 12);
-  if (stream) return { ok: true };
+  if (stream) { startRecording(record); return { ok: true }; }
   if (!navigator.mediaDevices?.getUserMedia) return { ok: false, error: 'This browser can\'t use the microphone.' };
   try {
     // Turn off the phone-call processing: it fights steady musical tones.
@@ -44,6 +52,7 @@ export async function startMic(onNote, onRelease = () => {}, onLevel = () => {},
   const an = ctx.createAnalyser();
   an.fftSize = SIZE;
   src.connect(an);
+  startRecording(record);
   const buf = new Float32Array(SIZE);
   const half = new Float32Array(SIZE / 2);
 
@@ -51,6 +60,7 @@ export async function startMic(onNote, onRelease = () => {}, onLevel = () => {},
   let candidate = null;
   let count = 0;
   let firstHeard = 0;
+  let lastHz = 0;
   let level = 0;
 
   timer = setInterval(() => {
@@ -65,8 +75,12 @@ export async function startMic(onNote, onRelease = () => {}, onLevel = () => {},
     if (rms >= (current === null ? ON_LEVEL : OFF_LEVEL)) {
       for (let i = 0; i < half.length; i++) half[i] = (buf[2 * i] + buf[2 * i + 1]) / 2;
       hz = detect(half, ctx.sampleRate / 2, minHz);
-    }
+      if (recording) log.push([Math.round(now - t0), +rms.toFixed(4), Math.round((detect.raw || 0) * 10) / 10, +detect.clarity.toFixed(3)]);
+    } else if (recording) log.push([Math.round(now - t0), +rms.toFixed(4), 0, 0]);
+    if (hz) heard = { hz, at: now };
     const midi = hz ? Math.round(69 + 12 * Math.log2(hz / 440)) : null;
+    const steady = hz && lastHz && Math.abs(1200 * Math.log2(hz / lastHz)) < AGREE_CENTS;
+    lastHz = hz || 0;
 
     if (midi === null) {
       candidate = null;
@@ -76,6 +90,7 @@ export async function startMic(onNote, onRelease = () => {}, onLevel = () => {},
     }
     if (midi === current) { candidate = null; count = 0; return; }
     if (midi !== candidate) { candidate = midi; count = 1; firstHeard = now; return; }
+    if (!steady) { count = 1; return; } // still gliding into the note
     if (++count < CONFIRM) return;
     if (current !== null) onRelease(current, firstHeard);
     current = midi;
@@ -89,7 +104,48 @@ export async function startMic(onNote, onRelease = () => {}, onLevel = () => {},
   return { ok: true };
 }
 
+// A fresh log (and sound recording, if asked) for a new round.
+let recording = false;
+function startRecording(record) {
+  if (recorder && recorder.state !== 'inactive') recorder.stop();
+  recording = record;
+  log = [];
+  chunks = [];
+  t0 = performance.now();
+  recorder = null;
+  if (record && window.MediaRecorder) {
+    try {
+      recorder = new MediaRecorder(stream);
+      recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      recorder.start(1000);
+    } catch { recorder = null; }
+  }
+}
+
+// The latest clear pitch in Hz, or null if nothing clear in the last 150 ms.
+export const heardPitch = () => (performance.now() - heard.at < 150 ? heard.hz : null);
+
+// What the microphone heard since startMic (when recording): the check log, and the sound
+// as a base64 string. Stops the recording.
+export async function takeRecording() {
+  const out = { startedAt: t0, checksEveryMs: 12, log: log.slice(), sampleRate: ctx?.sampleRate };
+  if (recorder && recorder.state !== 'inactive') {
+    await new Promise((res) => { recorder.onstop = res; recorder.stop(); });
+    const blob = new Blob(chunks, { type: recorder.mimeType });
+    out.mime = recorder.mimeType;
+    out.audio = await new Promise((res) => {
+      const r = new FileReader();
+      r.onload = () => res(String(r.result).split(',')[1]);
+      r.readAsDataURL(blob);
+    });
+  }
+  recorder = null;
+  return out;
+}
+
 export function stopMic() {
+  if (recorder && recorder.state !== 'inactive') recorder.stop();
+  recorder = null;
   clearInterval(timer);
   cancelAnimationFrame(meterFrame);
   timer = meterFrame = null;
@@ -125,12 +181,16 @@ export function detect(buf, rate, minHz = 70) {
     while (lag < maxLag && nsdf[lag] > 0) { if (nsdf[lag] > nsdf[best]) best = lag; lag++; }
     if (best < maxLag) peaks.push(best);
   }
+  detect.raw = null;
+  detect.clarity = 0;
   if (!peaks.length) return null;
   const top = Math.max(...peaks.map((p) => nsdf[p]));
-  if (top < CLARITY) return null;
   const p = peaks.find((q) => nsdf[q] >= 0.9 * top);
   // Refine between samples with a parabola through the peak and its neighbours.
   const a = nsdf[p - 1], b = nsdf[p], c = nsdf[p + 1];
   const shift = (a - 2 * b + c) ? (0.5 * (a - c)) / (a - 2 * b + c) : 0;
-  return rate / (p + shift);
+  // Kept for the recording log, even when not clear enough to count.
+  detect.raw = rate / (p + shift);
+  detect.clarity = top;
+  return top < CLARITY ? null : detect.raw;
 }

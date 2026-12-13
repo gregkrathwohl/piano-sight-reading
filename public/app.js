@@ -5,7 +5,7 @@ import { noteLabel, randomNote, fingerFor, LETTERS, parseNote } from './notes.js
 import { levelFor, MAX_LEVEL, migrateLevelV3, migrateLevelV4, isTuneLevel } from './curriculum.js?v=dev';
 import { startCheck, stopCheck, checkNote, checkRunning } from './check.js?v=dev';
 import { INSTRUMENTS, instrumentSetup, fingeringSVG } from './instruments.js?v=dev';
-import { startMic, stopMic, micRunning } from './pitch.js?v=dev';
+import { startMic, stopMic, micRunning, heardPitch, takeRecording } from './pitch.js?v=dev';
 import { startReadAhead, stopReadAhead, quitReadAhead, readAheadNote, readAheadRelease, readAheadRunning, playReplay, stopReplay, onReplayStop, replayPlaying } from './readahead.js?v=dev';
 
 // ---------- Modes and levels ----------
@@ -47,7 +47,8 @@ const MODES = {
       return instSetup() ? 'Play the note you see. The picture shows how to finger it.' : 'One note at a time. Play it, and the next one appears.';
     },
     get levels() { return instSetup()?.levels ?? PIANO_NOTE_LEVELS; },
-    lengths: [20, 50, Infinity],
+    // Recorder and guitar lessons always have an end, so you know when you'll be graded.
+    get lengths() { return instSetup() ? [20, 50] : [20, 50, Infinity]; },
     lengthLabel: (n) => `${n} notes`,
   },
   read: {
@@ -141,7 +142,9 @@ const saveProgress = () => localStorage.setItem(STORE_KEY, JSON.stringify(progre
 
 const modeState = (mode) =>
   mode === 'notes'
-    ? { stars: instSetup() ? (progress.instStars[instSetup().key] ??= {}) : progress.stars, get length() { return progress.length; }, set length(v) { progress.length = v; } }
+    ? (instSetup()
+      ? { stars: (progress.instStars[instSetup().key] ??= {}), get length() { return progress.instLength ?? 20; }, set length(v) { progress.instLength = v; } }
+      : { stars: progress.stars, get length() { return progress.length; }, set length(v) { progress.length = v; } })
     : progress.read;
 const lengthValue = (v) => (v === 'endless' ? Infinity : v);
 const starsFor = (mode, i) => modeState(mode).stars[i] || 0;
@@ -253,6 +256,7 @@ function nextNote() {
   game.missedThis = false;
   game.locked = false;
   game.shownAt = performance.now();
+  game.micEvents?.push(['shown', Math.round(game.shownAt), game.note.midi]);
   if (game.level.runs) drawRun(game.level.clef, game.phrase, game.pos);
   else drawSingle(game.level.clef, game.note);
   const endless = game.length === Infinity;
@@ -328,6 +332,7 @@ function notesNote(midi) {
 }
 
 function finishNotes() {
+  if (game.mic) sendMicReport();
   const acc = game.firstTry / game.count;
   const avg = game.times.reduce((a, b) => a + b, 0) / game.times.length;
   const perfect = game.firstTry === game.count;
@@ -465,13 +470,51 @@ function beginRound() {
 // instrument's offset (soprano recorder +12, guitar -12) to get the written note.
 function listen(setup) {
   const shift = setup?.transpose ?? 0;
-  $('micStatus').textContent = '🎤 Listening…';
+  const status = $('micStatus');
+  status.textContent = '🎤 Listening…';
+  let failed = false;
+  // With reports on, the round's sound and every detection are sent to the Mac afterwards.
+  const record = !!localStorage.getItem(REPORT_KEY);
+  game.micEvents = [];
+  const round = game;
   startMic(
-    (m, t) => onKey(m - shift, t),
+    (m, t) => { round.micEvents.push(['heard', Math.round(t), m - shift, round.note?.midi ?? null]); onKey(m - shift, t); },
     (m, t) => onKeyUp(m - shift, t),
-    (v) => { $('micLevel').style.width = `${Math.round(v * 100)}%`; },
-    { lowest: setup?.lowest ?? 40 },
-  ).then((r) => { if (!r.ok) $('micStatus').textContent = `🎤 ${r.error}`; });
+    (v) => {
+      $('micLevel').style.width = `${Math.round(v * 100)}%`;
+      if (!failed) status.textContent = tunerText(heardPitch(), shift);
+    },
+    { lowest: setup?.lowest ?? 40, record },
+  ).then((r) => { if (!r.ok) { failed = true; status.textContent = `🎤 ${r.error}`; } });
+}
+
+// "🎤 B · 12¢ sharp": the note being heard (as written) and how far off pitch it is.
+function tunerText(hz, shift) {
+  if (!hz) return '🎤 Listening…';
+  const exact = 69 + 12 * Math.log2(hz / 440);
+  const midi = Math.round(exact);
+  const cents = Math.round((exact - midi) * 100);
+  const tune = Math.abs(cents) <= 10 ? 'in tune' : `${Math.abs(cents)}¢ ${cents > 0 ? 'sharp' : 'flat'}`;
+  return `🎤 ${midiName(midi - shift)} · ${tune}`;
+}
+
+// Reports on: send the Mac what the microphone heard this round, to check the detection.
+async function sendMicReport() {
+  if (!localStorage.getItem(REPORT_KEY)) return;
+  const round = game;
+  const rec = await takeRecording();
+  postReport({
+    kind: 'mic',
+    time: new Date().toISOString(),
+    instrument: progress.instrument,
+    recorder: progress.recorder,
+    transpose: instSetup()?.transpose ?? 0,
+    level: { n: round.index, title: round.level.title },
+    scores: { firstTry: round.firstTry, count: round.count },
+    events: (round.micEvents || []).map(([k, t, ...rest]) => [k, Math.round(t - rec.startedAt), ...rest]),
+    ...rec,
+    userAgent: navigator.userAgent,
+  }, (text) => console.log(text));
 }
 
 function showResults({ stars, title, stats }) {
@@ -582,11 +625,20 @@ function renderMenu() {
   $('readMenu').classList.toggle('hidden', !read);
   if (!read) $('progressCard').classList.add('hidden');
   $('notesMenu').classList.toggle('hidden', read);
-  for (const id of ['speedRow', 'clickRow', 'pianoSoundRow', 'layoutRow', 'dotsRow', 'reportRow', 'guideRow', 'hearKeyRow', 'clickVolRow']) $(id).classList.toggle('hidden', !read);
+  for (const id of ['speedRow', 'clickRow', 'pianoSoundRow', 'layoutRow', 'dotsRow', 'guideRow', 'hearKeyRow', 'clickVolRow']) $(id).classList.toggle('hidden', !read);
+  $('reportRow').classList.toggle('hidden', !read && !usesMic());
 
   picker('lengths', m.lengths, lengthValue(st.length), (n) => (n === Infinity ? 'Endless' : m.lengthLabel(n)),
     (n) => { st.length = n === Infinity ? 'endless' : n; });
   picker('fingers', [true, false], progress.fingers, (on) => (on ? 'On' : 'Off'), (on) => { progress.fingers = on; });
+  if (read || usesMic()) {
+    const reporting = !!localStorage.getItem(REPORT_KEY);
+    picker('reports', [true, false], reporting, (on) => (on ? 'On' : 'Off'), (on) => {
+      if (on) localStorage.setItem(REPORT_KEY, MAC_REPORT_URL);
+      else localStorage.removeItem(REPORT_KEY);
+    });
+    checkReportServer();
+  }
   if (read) {
     picker('speeds', Object.keys(SPEEDS), progress.read.speed, (k) => SPEEDS[k].label, (k) => { progress.read.speed = k; });
     const CLICKS = { tablet: 'Tablet', piano: 'Piano', both: 'Both', off: 'Off' };
@@ -614,12 +666,6 @@ function renderMenu() {
     picker('guides', ['cursor', 'count'], progress.read.guide || 'cursor',
       (k) => (k === 'cursor' ? 'Cursor' : 'Counts under the bars'), (k) => { progress.read.guide = k; });
     $('guideRow').classList.toggle('hidden', progress.read.layout === 'scroll');
-    const reporting = !!localStorage.getItem(REPORT_KEY);
-    picker('reports', [true, false], reporting, (on) => (on ? 'On' : 'Off'), (on) => {
-      if (on) localStorage.setItem(REPORT_KEY, MAC_REPORT_URL);
-      else localStorage.removeItem(REPORT_KEY);
-    });
-    checkReportServer();
     renderPath();
   } else {
     renderNoteLevels(m);

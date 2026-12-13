@@ -7,7 +7,7 @@ and choose "Proceed" so Chrome trusts it; after that, reports arrive here.
 
 Reports are saved as JSON files in ../reports/ (one per round).
 """
-import json, os, ssl, subprocess, time
+import base64, json, os, ssl, subprocess, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -43,6 +43,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(400); self.cors(); self.end_headers(); return
         os.makedirs(REPORTS, exist_ok=True)
         name = time.strftime('%Y-%m-%d_%H-%M-%S') + '.json'
+        # A microphone report carries the round's sound: save it beside the JSON to listen to.
+        if isinstance(data, dict) and data.get('audio'):
+            ext = 'webm' if 'webm' in (data.get('mime') or 'webm') else 'ogg'
+            with open(os.path.join(REPORTS, name[:-5] + '.' + ext), 'wb') as f:
+                f.write(base64.b64decode(data.pop('audio')))
         with open(os.path.join(REPORTS, name), 'w') as f:
             json.dump(data, f, indent=1)
         print('saved', name, flush=True)
