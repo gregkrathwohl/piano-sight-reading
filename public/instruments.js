@@ -20,15 +20,39 @@ const ALTO_NAME = {
 };
 
 // Lessons in the order recorder books teach them: left hand first, then the right hand,
-// then the thumb-pinched high notes and the forked sharps and flats.
+// then the thumb-pinched high notes and the forked sharps and flats. After each few new
+// notes comes a lesson of runs: scales and arpeggios with the notes you know, played in
+// order, still with no clock. Notes are soprano shapes; titles get each note's name, n(shape),
+// so the alto reads "C major" where the soprano reads "G major" (same fingers).
+const up = (list) => list;
+const down = (list) => [...list].reverse();
+const there = (list) => [...list, ...down(list).slice(1)]; // up and back down
+const scale = (list) => [up(list), down(list)];
+
+const LOW_G = ['D4', 'E4', 'F#4', 'G4', 'A4', 'B4', 'C5', 'D5'];
+const C_MAJ = ['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5'];
+const G_MAJ = ['G4', 'A4', 'B4', 'C5', 'D5', 'E5', 'F#5', 'G5'];
+const F_MAJ = ['F4', 'G4', 'A4', 'Bb4', 'C5', 'D5', 'E5', 'F5'];
+const D_MAJ = ['D4', 'E4', 'F#4', 'G4', 'A4', 'B4', 'C#5', 'D5'];
+
 const RECORDER_LESSONS = [
   {
     shapes: ['B4', 'A4', 'G4'],
     tip: 'Left hand on top. Cover the thumb hole on the back and the top holes with the soft pads of your fingers, not the tips. Blow gently, like warming your hands, and start each note with a soft "doo" from your tongue.',
   },
   {
+    title: (n) => `Runs: ${n('G4')}, ${n('A4')}, ${n('B4')}`,
+    runs: [there(['G4', 'A4', 'B4']), there(['B4', 'A4', 'G4']), ['G4', 'B4', 'A4', 'G4'], ['B4', 'G4', 'A4', 'B4']],
+    tip: 'Now in order, left to right. There\'s no clock: move one finger at a time and keep the air going between notes.',
+  },
+  {
     shapes: ['G4', 'A4', 'B4', 'C5', 'D5'],
     tip: 'Two new shapes: thumb and finger 2 together, then finger 2 alone with the thumb off. Keep your other fingers hovering just above their holes so they\'re ready.',
+  },
+  {
+    title: (n) => `Runs: ${n('G4')} up to ${n('D5')}`,
+    runs: [...scale(['G4', 'A4', 'B4', 'C5', 'D5']), there(['G4', 'A4', 'B4', 'C5', 'D5']), ['G4', 'B4', 'D5'], ['D5', 'B4', 'G4'], ['G4', 'B4', 'D5', 'B4', 'G4']],
+    tip: 'Five notes up and down, then skipping every other one: that\'s an arpeggio, the notes of a chord.',
   },
   {
     shapes: ['D4', 'E4', 'G4', 'A4', 'B4', 'C5', 'D5'],
@@ -39,16 +63,36 @@ const RECORDER_LESSONS = [
     tip: 'Two "forked" shapes: one leaves a gap in the middle of the right hand, the other skips the first right-hand finger. Look at the picture closely; they feel odd at first.',
   },
   {
+    title: (n) => `${n('G4')} major scale, low part`,
+    runs: [...scale(LOW_G), up(LOW_G.slice(3)), down(LOW_G.slice(3)), ['G4', 'B4', 'D5', 'B4', 'G4'], ['D4', 'F#4', 'A4', 'D5'], ['D5', 'A4', 'F#4', 'D4']],
+    tip: 'Every note of this scale that fits below the thumb-pinched notes, from the low end up. The scale\'s home note is in the middle.',
+  },
+  {
     shapes: ['C4', 'D4', 'E4', 'F4', 'F#4', 'G4', 'A4', 'B4', 'C5', 'D5'],
     tip: 'All holes covered for the lowest note. Use the softest, slowest air you can, and check that your pinky covers both little holes at the bottom.',
+  },
+  {
+    title: (n) => `${n('C4')} major scale`,
+    runs: [...scale(C_MAJ), ['C4', 'E4', 'G4', 'C5'], ['C5', 'G4', 'E4', 'C4'], up([...C_MAJ, 'D5']), ['G4', 'B4', 'D5', 'B4', 'G4']],
+    tip: 'A full octave, bottom to top. Keep the low notes soft; it\'s easy to overblow them.',
   },
   {
     shapes: ['C5', 'D5', 'E5', 'F5', 'F#5', 'G5', 'A5', 'G4', 'A4', 'B4'],
     tip: 'High notes: pinch the thumb hole. Bend your thumb so the nail half-covers it, leaving a small gap at the top, and blow a little faster. Same shapes as the low notes, one octave up.',
   },
   {
+    title: (n) => `${n('G4')} major, full octave`,
+    runs: [...scale(G_MAJ), ...scale(['C5', 'D5', 'E5', 'F5', 'G5', 'A5']), ['G4', 'B4', 'D5', 'G5'], ['G5', 'D5', 'B4', 'G4']],
+    tip: 'Up through the thumb pinch and back down. Roll the thumb to pinch, don\'t lift it off.',
+  },
+  {
     shapes: ['D4', 'E4', 'G4', 'A4', 'Bb4', 'B4', 'C5', 'C#5', 'D5'],
     tip: 'Two more: a forked shape with the thumb, finger 1, and fingers 3 and 4; and a thumb-off shape with fingers 1 and 2. Both come up a lot in other keys.',
+  },
+  {
+    title: (n) => `${n('F4')} and ${n('D4')} major scales`,
+    runs: [...scale(F_MAJ), ...scale(D_MAJ), ['F4', 'A4', 'C5', 'F5'], ['D4', 'F#4', 'A4', 'D5'], ['D5', 'A4', 'F#4', 'D4']],
+    tip: 'Two more keys, each with its own sharp or flat. Look at the picture for the new shapes until they\'re automatic.',
   },
   {
     shapes: Object.keys(RECORDER_SHAPES),
@@ -71,18 +115,26 @@ const GUITAR_LESSONS = [
     tip: 'Thinnest string, closest to the floor. Open, then fret 1 with finger 1, fret 3 with finger 3. Press just behind the metal fret, on your fingertip, and pluck one string at a time.' },
   { title: 'B string', notes: ['B4', 'C5', 'D5', 'E5', 'F5', 'G5'],
     tip: 'The second string: open, fret 1, fret 3, the same shape as the high E string.' },
+  { title: 'Runs: B up to G', runs: [...scale(['B4', 'C5', 'D5', 'E5', 'F5', 'G5']), there(['C5', 'D5', 'E5'])],
+    tip: 'In order now, left to right, crossing from the B string to the high E. No clock: get each note clean before the next.' },
   { title: 'G string', notes: ['G4', 'A4', 'B4', 'C5', 'D5', 'E5', 'G5'],
     tip: 'Third string: open, then fret 2 with finger 2.' },
   { title: 'D string', notes: ['D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5', 'D5'],
     tip: 'Fourth string: open, fret 2, fret 3. Notes below the staff now; count the ledger lines.' },
   { title: 'A string', notes: ['A3', 'B3', 'C4', 'D4', 'E4', 'F4', 'G4', 'A4'],
     tip: 'Fifth string: open, fret 2, fret 3. Guitar music sounds an octave lower than it\'s written, so these sit well below the staff.' },
+  { title: 'C major scale', runs: [...scale(['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5']), ['C4', 'E4', 'G4', 'C5'], ['C5', 'G4', 'E4', 'C4'], up(['C5', 'D5', 'E5', 'F5', 'G5'])],
+    tip: 'The first scale everyone learns on guitar: start on the A string, fret 3, and walk up across the strings.' },
   { title: 'Low E string', notes: ['E3', 'F3', 'G3', 'A3', 'B3', 'C4', 'D4', 'E4'],
     tip: 'The thickest string: open, fret 1, fret 3. Three ledger lines below the staff is the open low E.' },
+  { title: 'G major and E minor', runs: [...scale(['G3', 'A3', 'B3', 'C4', 'D4', 'E4', 'F#4', 'G4']), ...scale(['E3', 'F3', 'G3', 'A3', 'B3', 'C4', 'D4', 'E4']), ['G3', 'B3', 'D4', 'G4'], ['E3', 'G3', 'B3', 'E4']],
+    tip: 'G major starts on the low E string, fret 3. Its F♯ is on the D string, fret 4, with your pinky.' },
   { title: 'All first position', notes: ['E3', 'F3', 'G3', 'A3', 'B3', 'C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5', 'D5', 'E5', 'F5', 'G5'],
     tip: 'Every natural note in the first four frets. Think string first, then fret.' },
   { title: 'Sharps and flats', notes: ['F#3', 'Bb3', 'C#4', 'F#4', 'G#4', 'Bb4', 'C#5', 'F#5', 'G4', 'D4', 'A3', 'E5'],
     tip: 'A sharp is one fret higher, a flat one fret lower. Fret 4 uses your pinky.' },
+  { title: 'D major and A minor', runs: [...scale(['D4', 'E4', 'F#4', 'G4', 'A4', 'B4', 'C#5', 'D5']), ...scale(['A3', 'B3', 'C4', 'D4', 'E4', 'F4', 'G4', 'A4']), ['D4', 'F#4', 'A4', 'D5'], ['A3', 'C4', 'E4', 'A4']],
+    tip: 'Two more keys. D major has two sharps, F♯ and C♯; A minor has none.' },
 ];
 
 // ---------- Instruments ----------
@@ -93,32 +145,43 @@ const listNames = (names) => {
   return uniq.length > 6 ? `${uniq.length} notes` : uniq.join(', ');
 };
 
+// A notes lesson shows them one at a time in random order; a runs lesson plays its
+// phrases in order, one phrase on the staff at a time.
+function runLevel(title, runs, tip) {
+  const notes = [...new Set(runs.flat())];
+  return { title, desc: `Scales and arpeggios · ${listNames(notes)}`, clef: 'treble', notes, runs, tip };
+}
+
 function recorderLevels(kind) {
   const seen = new Set();
+  const n = (shape) => pretty(nameOf(shape, kind));
+  const last = RECORDER_LESSONS.length - 1;
   return RECORDER_LESSONS.map((l, i) => {
-    const notes = l.shapes.map((s) => nameOf(s, kind));
-    const fresh = notes.filter((n) => !seen.has(n));
-    notes.forEach((n) => seen.add(n));
+    if (l.runs) return runLevel(l.title(n), l.runs.map((r) => r.map((sh) => nameOf(sh, kind))), l.tip);
+    const notes = l.shapes.map((sh) => nameOf(sh, kind));
+    const fresh = notes.filter((m) => !seen.has(m));
+    notes.forEach((m) => seen.add(m));
     // "low D" when a D an octave up is already known, "high E" when the E below is.
-    const label = (n) => {
-      const twin = [...seen].find((m) => m !== n && m.replace(/\d/, '') === n.replace(/\d/, '') && !fresh.includes(m));
-      return twin ? `${+n.slice(-1) > +twin.slice(-1) ? 'high' : 'low'} ${pretty(n)}` : pretty(n);
+    const label = (m) => {
+      const twin = [...seen].find((o) => o !== m && o.replace(/\d/, '') === m.replace(/\d/, '') && !fresh.includes(o));
+      return twin ? `${+m.slice(-1) > +twin.slice(-1) ? 'high' : 'low'} ${pretty(m)}` : pretty(m);
     };
     const title = i === 0 ? `First notes: ${listNames(notes)}`
-      : i === RECORDER_LESSONS.length - 1 ? 'Every note'
-      : fresh.length > 2 && fresh.every((n) => label(n).startsWith('high')) ? `High notes: ${fresh.map(pretty).join(', ')}`
+      : i === last ? 'Every note'
+      : fresh.length > 2 && fresh.every((m) => label(m).startsWith('high')) ? `High notes: ${fresh.map(pretty).join(', ')}`
       : `New: ${fresh.map(label).join(', ')}`;
     const intro = i === 0
       ? (kind === 'alto'
         ? ' An alto is in F: all holes covered plays F, and it reads music as written.'
         : ' A soprano recorder sounds an octave higher than written; all holes covered is C.')
       : '';
-    return { title, desc: `Notes: ${listNames(notes)}`, clef: 'treble', notes, lo: notes[0], hi: notes[0], tip: l.tip + intro };
+    return { title, desc: `Notes: ${listNames(notes)}`, clef: 'treble', notes, tip: l.tip + intro };
   });
 }
 
 function guitarLevels() {
-  return GUITAR_LESSONS.map((l) => ({ title: l.title, desc: `Notes: ${listNames(l.notes)}`, clef: 'treble', notes: l.notes, lo: l.notes[0], hi: l.notes[0], tip: l.tip }));
+  return GUITAR_LESSONS.map((l) => (l.runs ? runLevel(l.title, l.runs, l.tip)
+    : { title: l.title, desc: `Notes: ${listNames(l.notes)}`, clef: 'treble', notes: l.notes, tip: l.tip }));
 }
 
 export const INSTRUMENTS = {

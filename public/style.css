@@ -107,6 +107,7 @@ button.ghost { background: none; border: none; padding: 12px 16px; color: var(--
 .bar > div { height: 100%; width: 0; background: var(--green); border-radius: 7px; transition: width .2s; }
 .staffWrap { flex: 1; display: flex; align-items: center; justify-content: center; padding: 8px 20px; min-height: 0; }
 #staff { width: 100%; max-width: 520px; max-height: 46vh; }
+#staff.run { max-width: 820px; }
 #staff.wide { max-width: 1000px; }
 #staff.wide.whole { max-height: 64vh; }
 .finger { font: 11px system-ui, sans-serif; fill: #666; }

@@ -1,7 +1,7 @@
 import { initMIDI, midiName, CLICK_KEY, chosenClick, CLICK_SOUNDS, sendNote, pianoClick, setClickVolume } from './midi.js?v=dev';
 import { $, show, starText, buildKeyboard, flashKey } from './ui.js?v=dev';
 import * as S from './staff.js?v=dev';
-import { noteLabel, randomNote, fingerFor, LETTERS } from './notes.js?v=dev';
+import { noteLabel, randomNote, fingerFor, LETTERS, parseNote } from './notes.js?v=dev';
 import { levelFor, MAX_LEVEL, migrateLevelV3 } from './curriculum.js?v=dev';
 import { startCheck, stopCheck, checkNote, checkRunning } from './check.js?v=dev';
 import { INSTRUMENTS, instrumentSetup, fingeringSVG } from './instruments.js?v=dev';
@@ -163,7 +163,7 @@ function drawSingle(clef, note, color = '#111') {
   const [vy, vh] = S.VIEW_Y[clef];
   const svg = $('staff');
   svg.setAttribute('viewBox', `0 ${vy} 300 ${vh}`);
-  svg.classList.remove('wide');
+  svg.classList.remove('wide', 'run');
   let html = S.staffLines(clef, 20, 290);
   if (note) {
     const y = S.noteY(clef, note.step);
@@ -174,9 +174,47 @@ function drawSingle(clef, note, color = '#111') {
     if (finger) html += S.fingering(NOTE_X, y, false, finger);
   }
   svg.innerHTML = html;
+  showFingering(note);
+}
+
+function showFingering(note) {
   const pic = note && progress.fingers ? fingeringSVG(progress.instrument, progress.recorder, note) : '';
   $('fingerPic').innerHTML = pic;
   $('fingerPic').classList.toggle('hidden', !pic);
+}
+
+// A run (scale or arpeggio) all on one staff: played notes green, the one to play black,
+// the rest grey. done = how many are played.
+const RUN_X = 84;
+const RUN_GAP = 36;
+function drawRun(clef, phrase, done) {
+  const [vy, vh] = S.VIEW_Y[clef];
+  const w = RUN_X + phrase.length * RUN_GAP;
+  const svg = $('staff');
+  svg.setAttribute('viewBox', `0 ${vy} ${w} ${vh}`);
+  svg.classList.remove('wide');
+  svg.classList.add('run');
+  let html = S.staffLines(clef, 20, w - 10);
+  phrase.forEach((note, i) => {
+    const x = RUN_X + i * RUN_GAP;
+    const y = S.noteY(clef, note.step);
+    const color = i < done ? '#1d7a3a' : i === done ? '#111' : '#b8b8b8';
+    html += S.ledgerLines(clef, note.step, x);
+    if (note.acc) html += S.accidental(x - 22, y, note.acc, color);
+    html += S.wholeNote(x, y, color);
+  });
+  svg.innerHTML = html;
+  showFingering(phrase[done] ?? null);
+}
+
+// The next phrase of a runs lesson, never the same one twice in a row.
+function nextPhrase() {
+  const runs = game.level.runs;
+  let k;
+  do k = Math.floor(Math.random() * runs.length); while (runs.length > 1 && k === game.phraseNo);
+  game.phraseNo = k;
+  game.phrase = runs[k].map(parseNote);
+  game.pos = 0;
 }
 
 function startNotes() {
@@ -185,7 +223,9 @@ function startNotes() {
     times: [], missed: [],
     note: null, missedThis: false, shownAt: 0, locked: false,
     correctAt: 0, prevBest: 0,
+    phrase: null, pos: 0, phraseNo: -1,
   });
+  $('staff').classList.remove('run');
   nextNote();
 }
 
@@ -193,13 +233,17 @@ function startNotes() {
 const CHORD_WINDOW_MS = 150;
 
 function nextNote() {
-  game.note = randomNote(game.level, game.note);
+  if (game.level.runs) {
+    if (!game.phrase || game.pos >= game.phrase.length) nextPhrase();
+    game.note = game.phrase[game.pos];
+  } else game.note = randomNote(game.level, game.note);
   game.missedThis = false;
   game.locked = false;
   game.shownAt = performance.now();
-  drawSingle(game.level.clef, game.note);
+  if (game.level.runs) drawRun(game.level.clef, game.phrase, game.pos);
+  else drawSingle(game.level.clef, game.note);
   const endless = game.length === Infinity;
-  $('progress').textContent = endless ? `${game.count + 1}` : `${game.count + 1} / ${game.length}`;
+  $('progress').textContent = endless ? `${game.count + 1}` : `${Math.min(game.count + 1, game.length)} / ${game.length}`;
   $('streak').textContent = `🔥 ${game.streak}`;
   $('bar').style.width = endless ? '0' : `${(game.count / game.length) * 100}%`;
 }
@@ -239,14 +283,22 @@ function notesNote(midi) {
     game.count++;
     fb.className = 'feedback good';
     fb.textContent = game.missedThis ? noteLabel(game.note) : `✓ ${noteLabel(game.note)}`;
-    drawSingle(game.level.clef, game.note, '#1d7a3a');
     const round = game;
+    let wait = 350;
+    if (game.level.runs) {
+      // In a run the next note is already on the staff: move on quickly, pausing at the end.
+      game.pos++;
+      drawRun(game.level.clef, game.phrase, game.pos);
+      wait = game.pos >= game.phrase.length ? 500 : 60;
+    } else drawSingle(game.level.clef, game.note, '#1d7a3a');
+    // A run finishes its phrase before the round ends.
+    const done = () => game.count >= game.length && (!game.level.runs || game.pos >= game.phrase.length);
     setTimeout(() => {
       if (game !== round || $('game').classList.contains('hidden')) return;
       fb.innerHTML = '&nbsp;';
       fb.className = 'feedback';
-      game.count >= game.length ? finishNotes() : nextNote();
-    }, 350);
+      done() ? finishNotes() : nextNote();
+    }, wait);
   } else {
     flashKey(midi, 'wrong');
     if (!game.missedThis) game.missed.push(noteLabel(game.note));
@@ -391,6 +443,7 @@ function beginRound() {
   if (game.mic) listen(setup);
   stopReplay();
   $('game').classList.remove('reviewing');
+  $('staff').classList.remove('run');
   show('game');
   mode === 'notes' ? startNotes() : startRead();
 }
