@@ -234,11 +234,10 @@ function hole(cx, cy, r, state) {
   return ring;
 }
 
-// Drawn like a standard fingering chart: the recorder upright, mouthpiece at the top,
+// Drawn like a standard fingering chart: the recorder upright, top end at the top,
 // thumb hole 0 to the left of hole 1, holes 1–7 down the front (6 and 7 are double holes).
 function recorderSVG(h) {
-  let s = '<svg viewBox="0 0 180 290" class="fingerPic tall" xmlns="http://www.w3.org/2000/svg">';
-  s += '<path d="M62 6 L98 6 L94 44 L66 44 Z" fill="#f4ead8" stroke="#c9b48f" stroke-width="2"/>';
+  let s = '<svg viewBox="0 40 180 250" class="fingerPic tall" xmlns="http://www.w3.org/2000/svg">';
   s += '<rect x="62" y="44" width="36" height="240" rx="10" fill="#f4ead8" stroke="#c9b48f" stroke-width="2"/>';
   const ys = [78, 108, 138, 182, 212, 242, 270];
   s += hole(30, 66, 9, h[0]);
