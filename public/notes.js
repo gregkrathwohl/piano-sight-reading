@@ -22,8 +22,18 @@ export function fingerFor(level, step) {
   return level.hand.side === 'right' ? d + 1 : 5 - d;
 }
 
-// A random note in the level's range, never the same note twice in a row.
+// 'F#4', 'Bb4' or 'C5' as a note.
+export function parseNote(name) {
+  const acc = name[1] === '#' ? 1 : name[1] === 'b' ? -1 : 0;
+  return makeNote(stepOf(name[0] + name.slice(acc ? 2 : 1)), acc);
+}
+
+// A random note in the level's range (or from its list of notes), never the same note twice in a row.
 export function randomNote(level, previous) {
+  if (level.notes) {
+    const pool = level.notes.map(parseNote).filter((n) => !previous || n.midi !== previous.midi);
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
   const lo = stepOf(level.lo);
   const hi = stepOf(level.hi);
   let note;

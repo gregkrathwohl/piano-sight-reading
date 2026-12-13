@@ -19,6 +19,8 @@
     <span id="midiChip" class="chip">Checking for piano…</span>
   </header>
   <main class="menuBody">
+    <div id="instruments" class="seg instruments"></div>
+    <div id="recorderKinds" class="seg small"></div>
     <div id="modes" class="seg"></div>
 
     <div id="readMenu">
@@ -59,7 +61,8 @@
       <div class="row" id="guideRow"><span class="label">Follow the beat with</span><div id="guides" class="seg small"></div></div>
       <div class="row" id="reportRow"><span class="label">Send timing reports to the Mac <small id="reportStatus" class="reportStatus"></small></span><div id="reports" class="seg small"></div></div>
       <div class="row" id="dotsRow"><span class="label">Counting (1 + 2 + …)</span><div id="dots" class="seg small"></div></div>
-      <div class="row"><span class="label">Finger numbers</span><div id="fingers" class="seg small"></div></div>
+      <div class="row" id="pianoInputRow"><span class="label">Hear the piano through</span><div id="pianoInputs" class="seg small"></div></div>
+      <div class="row"><span class="label" id="fingersLabel">Finger numbers</span><div id="fingers" class="seg small"></div></div>
       <p class="foot"><button id="openCheck" class="btn small">⏱ Timing check</button> &nbsp; <a href="test.html">Piano connection test</a></p>
     </details>
   </main>
@@ -83,7 +86,9 @@
   </div>
   <div class="staffWrap"><svg id="staff" xmlns="http://www.w3.org/2000/svg"></svg></div>
   <div id="beats" class="count hidden"><span>1</span><span>+</span><span>2</span><span>+</span><span>3</span><span>+</span><span>4</span><span>+</span></div>
+  <div id="fingerPic" class="fingerPicWrap hidden"></div>
   <div id="feedback" class="feedback">&nbsp;</div>
+  <div id="micBar" class="micBar hidden"><span id="micStatus">🎤 Listening…</span><div class="micMeter"><div id="micLevel"></div></div></div>
   <div id="keyboard" class="keyboard"></div>
 </section>
 

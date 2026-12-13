@@ -4,6 +4,8 @@ import * as S from './staff.js?v=dev';
 import { noteLabel, randomNote, fingerFor, LETTERS } from './notes.js?v=dev';
 import { levelFor, MAX_LEVEL, migrateLevelV3 } from './curriculum.js?v=dev';
 import { startCheck, stopCheck, checkNote, checkRunning } from './check.js?v=dev';
+import { INSTRUMENTS, instrumentSetup, fingeringSVG } from './instruments.js?v=dev';
+import { startMic, stopMic, micRunning } from './pitch.js?v=dev';
 import { startReadAhead, stopReadAhead, quitReadAhead, readAheadNote, readAheadRelease, readAheadRunning, playReplay, stopReplay, onReplayStop, replayPlaying } from './readahead.js?v=dev';
 
 // ---------- Modes and levels ----------
@@ -22,11 +24,7 @@ const TIPS = {
   move: 'More notes than fingers. The small numbers show one good fingering: watch for the thumb tucking under or a finger crossing over, which is how your hand moves without looking.',
 };
 
-const MODES = {
-  notes: {
-    name: 'Note by note',
-    help: 'One note at a time. Play it, and the next one appears.',
-    levels: [
+const PIANO_NOTE_LEVELS = [
       { title: 'Middle C position', desc: 'Right hand, C to G', clef: 'treble', lo: 'C4', hi: 'G4', hand: RH_C, tip: TIPS.rhC },
       { title: 'Treble octave', desc: 'Middle C up to C5', clef: 'treble', lo: 'C4', hi: 'C5', tip: TIPS.octave },
       { title: 'Whole treble staff', desc: 'Middle C up to G5', clef: 'treble', lo: 'C4', hi: 'G5', tip: TIPS.staff },
@@ -35,7 +33,20 @@ const MODES = {
       { title: 'Both clefs', desc: 'Jump between hands', clef: 'grand', lo: 'F2', hi: 'G5', tip: TIPS.both },
       { title: 'Ledger lines', desc: 'C2 to C6', clef: 'grand', lo: 'C2', hi: 'C6', tip: TIPS.ledger },
       { title: 'Sharps and flats', desc: 'Both clefs with accidentals', clef: 'grand', lo: 'F2', hi: 'G5', acc: true, tip: TIPS.acc },
-    ],
+];
+
+// The instrument you're playing. Recorder and guitar are heard through the microphone and
+// have their own note-by-note lessons; the piano can use MIDI or the microphone.
+const instSetup = () => instrumentSetup(progress.instrument, progress.recorder);
+const usesMic = () => progress.instrument !== 'piano' || progress.pianoInput === 'mic';
+
+const MODES = {
+  notes: {
+    name: 'Note by note',
+    get help() {
+      return instSetup() ? 'Play the note you see. The picture shows how to finger it.' : 'One note at a time. Play it, and the next one appears.';
+    },
+    get levels() { return instSetup()?.levels ?? PIANO_NOTE_LEVELS; },
     lengths: [20, 50, Infinity],
     lengthLabel: (n) => `${n} notes`,
   },
@@ -59,6 +70,10 @@ const SPEEDS = {
 const STORE_KEY = 'sightReading.progress';
 const progress = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
 progress.mode ??= 'read';
+progress.instrument ??= 'piano';
+progress.recorder ??= 'soprano'; // or 'alto'
+progress.pianoInput ??= 'midi'; // or 'mic'
+progress.instStars ??= {}; // note-by-note stars for other instruments, by instrument then level
 progress.stars ??= {}; // note-by-note stars, by level index
 progress.length ??= 20;
 progress.read ??= { stars: {}, length: 8, bpm: 60 };
@@ -114,7 +129,7 @@ const saveProgress = () => localStorage.setItem(STORE_KEY, JSON.stringify(progre
 
 const modeState = (mode) =>
   mode === 'notes'
-    ? { stars: progress.stars, get length() { return progress.length; }, set length(v) { progress.length = v; } }
+    ? { stars: instSetup() ? (progress.instStars[instSetup().key] ??= {}) : progress.stars, get length() { return progress.length; }, set length(v) { progress.length = v; } }
     : progress.read;
 const lengthValue = (v) => (v === 'endless' ? Infinity : v);
 const starsFor = (mode, i) => modeState(mode).stars[i] || 0;
@@ -159,6 +174,9 @@ function drawSingle(clef, note, color = '#111') {
     if (finger) html += S.fingering(NOTE_X, y, false, finger);
   }
   svg.innerHTML = html;
+  const pic = note && progress.fingers ? fingeringSVG(progress.instrument, progress.recorder, note) : '';
+  $('fingerPic').innerHTML = pic;
+  $('fingerPic').classList.toggle('hidden', !pic);
 }
 
 function startNotes() {
@@ -191,7 +209,8 @@ function notesNote(midi) {
 
   if (game.locked) {
     // Another key right after the correct one: two keys at once, so the note counts as missed.
-    const chord = midi !== game.note.midi && performance.now() - game.correctAt < CHORD_WINDOW_MS;
+    // (Not with the microphone: a held note can wobble to a neighbour as it ends.)
+    const chord = !game.mic && midi !== game.note.midi && performance.now() - game.correctAt < CHORD_WINDOW_MS;
     if (chord && !game.missedThis) {
       game.missedThis = true;
       game.firstTry--;
@@ -361,11 +380,32 @@ function beginRound() {
   $('streak').textContent = ''; // only note-by-note keeps a streak
   // The keyboard takes note names; read-ahead levels give white-key steps.
   const kb = mode === 'read' ? { clef: level.clef, lo: stepName(level.lo - 1), hi: stepName(level.hi + 1) } : level;
-  buildKeyboard(kb, onKey, onKeyUp);
+  const setup = instSetup();
+  // Recorder and guitar have no keyboard to tap: the microphone listens instead.
+  if (setup && mode === 'notes') $('keyboard').innerHTML = '';
+  else buildKeyboard(kb, onKey, onKeyUp);
+  $('keyboard').classList.toggle('hidden', !!setup && mode === 'notes');
+  if (!setup) $('fingerPic').classList.add('hidden');
+  game.mic = usesMic();
+  $('micBar').classList.toggle('hidden', !game.mic);
+  if (game.mic) listen(setup);
   stopReplay();
   $('game').classList.remove('reviewing');
   show('game');
   mode === 'notes' ? startNotes() : startRead();
+}
+
+// Microphone input: what you play arrives as sounding pitch, so take off the
+// instrument's offset (soprano recorder +12, guitar -12) to get the written note.
+function listen(setup) {
+  const shift = setup?.transpose ?? 0;
+  $('micStatus').textContent = '🎤 Listening…';
+  startMic(
+    (m, t) => onKey(m - shift, t),
+    (m, t) => onKeyUp(m - shift, t),
+    (v) => { $('micLevel').style.width = `${Math.round(v * 100)}%`; },
+    { lowest: setup?.lowest ?? 40 },
+  ).then((r) => { if (!r.ok) $('micStatus').textContent = `🎤 ${r.error}`; });
 }
 
 function showResults({ stars, title, stats }) {
@@ -454,7 +494,20 @@ const starHTML = (n) => '★'.repeat(n) + `<span class="off">${'★'.repeat(3 - 
 function renderMenu() {
   stopReadAhead();
   stopReplay();
-  const mode = progress.mode;
+  stopMic();
+  const setup = instSetup();
+  picker('instruments', Object.keys(INSTRUMENTS), progress.instrument, (k) => INSTRUMENTS[k].name, (k) => { progress.instrument = k; });
+  picker('recorderKinds', ['soprano', 'alto'], progress.recorder, (k) => (k === 'alto' ? 'Alto (F)' : 'Soprano (C)'), (k) => { progress.recorder = k; });
+  $('recorderKinds').classList.toggle('hidden', progress.instrument !== 'recorder');
+  picker('pianoInputs', ['midi', 'mic'], progress.pianoInput, (k) => (k === 'mic' ? '🎤 Microphone' : '🎹 MIDI cable'), (k) => { progress.pianoInput = k; });
+  $('pianoInputRow').classList.toggle('hidden', !!setup);
+  $('modes').classList.toggle('hidden', !!setup);
+  $('fingersLabel').textContent = setup ? 'Fingering pictures' : 'Finger numbers';
+  const chip = $('midiChip');
+  if (setup) { chip.textContent = `🎤 ${setup.label}`; chip.classList.add('on'); }
+  else if (chip.dataset.midi) { chip.textContent = chip.dataset.midi; chip.classList.toggle('on', chip.textContent.startsWith('🎹')); }
+  // Recorder and guitar only have note-by-note lessons for now.
+  const mode = setup ? 'notes' : progress.mode;
   const m = MODES[mode];
   const st = modeState(mode);
   const read = mode === 'read';
@@ -790,6 +843,7 @@ initMIDI(
     const on = supported && inputs.length > 0;
     chip.classList.toggle('on', on);
     chip.textContent = on ? `🎹 ${inputs[0]}` : 'No piano connected: tap the keys';
+    chip.dataset.midi = chip.textContent;
   },
   onKeyUp
 );
