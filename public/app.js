@@ -5,7 +5,7 @@ import { noteLabel, randomNote, fingerFor, LETTERS, parseNote } from './notes.js
 import { levelFor, MAX_LEVEL, migrateLevelV3, migrateLevelV4, isTuneLevel } from './curriculum.js?v=dev';
 import { startCheck, stopCheck, checkNote, checkRunning } from './check.js?v=dev';
 import { INSTRUMENTS, instrumentSetup, fingeringSVG } from './instruments.js?v=dev';
-import { startMic, stopMic, micRunning, heardPitch, takeRecording } from './pitch.js?v=dev';
+import { startMic, stopMic, micRunning, heardPitch, takeRecording, tuningCents } from './pitch.js?v=dev';
 import { startReadAhead, stopReadAhead, quitReadAhead, readAheadNote, readAheadRelease, readAheadRunning, playReplay, stopReplay, onReplayStop, replayPlaying } from './readahead.js?v=dev';
 
 // ---------- Modes and levels ----------
@@ -101,6 +101,16 @@ if (!progress.starsV2) {
   progress.starsV2 = true;
   localStorage.setItem('sightReading.progress', JSON.stringify(progress));
 }
+// Note-by-note: one star now passes, like read ahead (it used to take two). Old stars
+// shift down one, so nothing counts as passed that wasn't before.
+if (!progress.notesStarsV2) {
+  for (const book of [progress.stars, ...Object.values(progress.instStars)]) {
+    for (const k of Object.keys(book)) book[k] = Math.max(0, book[k] - 1);
+  }
+  progress.notesStarsV2 = true;
+  localStorage.setItem('sightReading.progress', JSON.stringify(progress));
+}
+progress.micTuning ??= {}; // learned tuning in cents, by instrument
 progress.history ??= []; // read-ahead rounds: { t, path, n, notes, rhythm, stars }
 // Each key used to be 5 levels; now it's 9. Levels past the key of C move to the matching
 // place in the longer path, and every level before your furthest one counts as passed.
@@ -148,7 +158,7 @@ const modeState = (mode) =>
     : progress.read;
 const lengthValue = (v) => (v === 'endless' ? Infinity : v);
 const starsFor = (mode, i) => modeState(mode).stars[i] || 0;
-const unlocked = (mode, i) => i === 0 || starsFor(mode, i - 1) >= 2;
+const unlocked = (mode, i) => i === 0 || starsFor(mode, i - 1) >= 1;
 // Read-ahead paths: levels are numbered from 1.
 const pathStars = (path, n) => progress.paths[path][n] || 0;
 const testStars = (path, n) => progress.tests[path][n] || 0;
@@ -235,7 +245,7 @@ function nextPhrase() {
 
 function startNotes() {
   Object.assign(game, {
-    count: 0, firstTry: 0, streak: 0, bestStreak: 0,
+    count: 0, firstTry: 0, streak: 0, bestStreak: 0, marks: [],
     times: [], missed: [],
     note: null, missedThis: false, shownAt: 0, locked: false,
     correctAt: 0, prevBest: 0,
@@ -263,7 +273,30 @@ function nextNote() {
   $('progress').textContent = endless ? `${game.count + 1}` : `${Math.min(game.count + 1, game.length)} / ${game.length}`;
   $('streak').textContent = `🔥 ${game.streak}`;
   $('bar').style.width = endless ? '0' : `${(game.count / game.length) * 100}%`;
+  renderMarks();
 }
+
+// A dot per note (green right first time, red missed, grey to come) and hearts for the
+// misses you can still afford and pass.
+function renderMarks() {
+  const dots = $('marks');
+  const on = game.mode === 'notes' && game.length !== Infinity;
+  dots.classList.toggle('hidden', !on);
+  $('hearts').classList.toggle('hidden', !on);
+  document.querySelector('#game .bar').classList.toggle('hidden', on);
+  if (!on) { $('hearts').textContent = ''; return; }
+  let html = '';
+  for (let i = 0; i < game.length; i++) {
+    const cls = game.marks[i] || (i === game.count ? 'now' : '');
+    html += `<i class="${cls}"></i>`;
+  }
+  dots.innerHTML = html;
+  const left = allowedMisses(game.length) - game.marks.filter((m) => m === 'miss').length;
+  $('hearts').textContent = left >= 0 ? (left ? '❤️'.repeat(left) : '🤍 no misses left') : '💔 can\'t pass this round';
+}
+// Passing takes 90% right first time.
+const PASS = 0.9;
+const allowedMisses = (n) => n - Math.ceil(PASS * n - 1e-9);
 
 function notesNote(midi) {
   const fb = $('feedback');
@@ -274,6 +307,8 @@ function notesNote(midi) {
     const chord = !game.mic && midi !== game.note.midi && performance.now() - game.correctAt < CHORD_WINDOW_MS;
     if (chord && !game.missedThis) {
       game.missedThis = true;
+      game.marks[game.count - 1] = 'miss';
+      renderMarks();
       game.firstTry--;
       game.streak = 0;
       game.bestStreak = game.prevBest;
@@ -297,7 +332,9 @@ function notesNote(midi) {
       game.streak++;
       game.bestStreak = Math.max(game.bestStreak, game.streak);
     }
+    game.marks[game.count] ??= 'ok';
     game.count++;
+    renderMarks();
     fb.className = 'feedback good';
     fb.textContent = game.missedThis ? noteLabel(game.note) : `✓ ${noteLabel(game.note)}`;
     const round = game;
@@ -320,6 +357,8 @@ function notesNote(midi) {
     flashKey(midi, 'wrong');
     if (!game.missedThis) game.missed.push(noteLabel(game.note));
     game.missedThis = true;
+    game.marks[game.count] = 'miss';
+    renderMarks();
     game.streak = 0;
     $('streak').textContent = '🔥 0';
     fb.className = 'feedback bad';
@@ -332,25 +371,33 @@ function notesNote(midi) {
 }
 
 function finishNotes() {
-  if (game.mic) sendMicReport();
+  if (game.mic) {
+    sendMicReport();
+    progress.micTuning[instSetup()?.key ?? 'piano'] = tuningCents();
+    saveProgress();
+  }
   const acc = game.firstTry / game.count;
   const avg = game.times.reduce((a, b) => a + b, 0) / game.times.length;
   const perfect = game.firstTry === game.count;
-  // Stars need at least 20 notes, so quitting an endless run early can't earn them.
+  // Stars need the whole round (at least 20 notes when endless), so quitting early can't earn them.
+  const whole = game.length === Infinity ? game.count >= 20 : game.count >= game.length;
+  // 1 star passes: 90% right first time, under 3.5 s a note on average.
+  const fast = avg <= 3.5;
   let stars = 0;
-  if (game.count >= 20) {
-    if (acc >= 0.75) stars = 1;
-    if (acc >= 0.9 && avg <= 3.5) stars = 2;
-    if (perfect && avg <= 2) stars = 3;
-  }
+  if (whole && acc >= PASS && fast) stars = 1;
+  if (stars && acc >= 0.95 && avg <= 2.5) stars = 2;
+  if (stars && perfect && avg <= 2) stars = 3;
+  const need = game.count - allowedMisses(game.count);
   showResults({
     stars,
     title:
-      game.count < 20 ? `${game.count} notes` :
-      perfect ? (stars === 3 ? 'Perfect!' : 'No mistakes! Now go faster') :
-      stars === 2 ? 'Level passed!' : stars === 1 ? 'Getting there' : 'Keep practicing',
+      !whole ? `${game.count} notes` :
+      stars === 3 ? 'Perfect!' :
+      stars ? 'Level passed!' :
+      acc >= PASS ? 'Right notes, a bit slow: under 3.5 s a note passes' :
+      `${game.firstTry} right: ${need} passes`,
     stats: [
-      [Math.round(acc * 100), 'Notes'],
+      [`${game.firstTry}/${game.count}`, 'Right first time'],
       [`${avg.toFixed(1)}s`, 'Per note'],
     ],
   });
@@ -484,7 +531,7 @@ function listen(setup) {
       $('micLevel').style.width = `${Math.round(v * 100)}%`;
       if (!failed) status.textContent = tunerText(heardPitch(), shift);
     },
-    { lowest: setup?.lowest ?? 40, record },
+    { lowest: setup?.lowest ?? 40, record, tuning: progress.micTuning[setup?.key ?? 'piano'] ?? 0 },
   ).then((r) => { if (!r.ok) { failed = true; status.textContent = `🎤 ${r.error}`; } });
 }
 
@@ -860,7 +907,7 @@ function renderProgress(path) {
 }
 
 function renderNoteLevels(m) {
-  $('modeHelp').textContent = m.help + ' Get 2 stars to unlock the next level.';
+  $('modeHelp').textContent = m.help + ' Get 90% right first time (1 star) to unlock the next level.';
   const box = $('levels');
   box.innerHTML = '';
   m.levels.forEach((level, i) => {
