@@ -5,7 +5,7 @@ import { noteLabel, randomNote, fingerFor, LETTERS, parseNote } from './notes.js
 import { levelFor, MAX_LEVEL, migrateLevelV3, migrateLevelV4, isTuneLevel } from './curriculum.js?v=dev';
 import { startCheck, stopCheck, checkNote, checkRunning } from './check.js?v=dev';
 import { INSTRUMENTS, instrumentSetup, fingeringSVG } from './instruments.js?v=dev';
-import { startMic, stopMic, micRunning, heardPitch, takeRecording, tuningCents } from './pitch.js?v=dev';
+import { startMic, stopMic, micRunning, heardPitch, takeRecording } from './pitch.js?v=dev';
 import { startReadAhead, stopReadAhead, quitReadAhead, readAheadNote, readAheadRelease, readAheadRunning, playReplay, stopReplay, onReplayStop, replayPlaying } from './readahead.js?v=dev';
 
 // ---------- Modes and levels ----------
@@ -110,7 +110,7 @@ if (!progress.notesStarsV2) {
   progress.notesStarsV2 = true;
   localStorage.setItem('sightReading.progress', JSON.stringify(progress));
 }
-progress.micTuning ??= {}; // learned tuning in cents, by instrument
+delete progress.micTuning; // no longer used: notes are graded against standard pitch
 progress.history ??= []; // read-ahead rounds: { t, path, n, notes, rhythm, stars }
 // Each key used to be 5 levels; now it's 9. Levels past the key of C move to the matching
 // place in the longer path, and every level before your furthest one counts as passed.
@@ -373,8 +373,6 @@ function notesNote(midi) {
 function finishNotes() {
   if (game.mic) {
     sendMicReport();
-    progress.micTuning[instSetup()?.key ?? 'piano'] = tuningCents();
-    saveProgress();
   }
   const acc = game.firstTry / game.count;
   const avg = game.times.reduce((a, b) => a + b, 0) / game.times.length;
@@ -531,7 +529,7 @@ function listen(setup) {
       $('micLevel').style.width = `${Math.round(v * 100)}%`;
       if (!failed) status.textContent = tunerText(heardPitch(), shift);
     },
-    { lowest: setup?.lowest ?? 40, record, tuning: progress.micTuning[setup?.key ?? 'piano'] ?? 0 },
+    { lowest: setup?.lowest ?? 40, record },
   ).then((r) => { if (!r.ok) { failed = true; status.textContent = `🎤 ${r.error}`; } });
 }
 

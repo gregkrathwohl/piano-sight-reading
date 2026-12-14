@@ -31,25 +31,19 @@ const ON_LEVEL = 0.012; // RMS needed to start a note
 const OFF_LEVEL = 0.006; // RMS below which a note has stopped
 const CONFIRM = 2; // checks in a row with the same pitch
 const AGREE_CENTS = 25; // how close those checks must be
-const STAY = 0.75; // a held note stays that note until the pitch moves this many semitones
-const MAX_OFFSET = 0.45; // the furthest the learned tuning can drift, in semitones
-const LEARN = 0.03; // how fast it follows (per steady check)
+// A held note stays that note until the pitch moves this many semitones from it. Notes are
+// graded against standard pitch (A = 440), rounded to the nearest note; this only stops a
+// note played right between two (one alto recorder sat 40-48 cents flat) from flickering
+// between them while it's held.
+const STAY = 0.75;
 
 export const micRunning = () => !!stream;
 
 // Callbacks of the latest startMic: a second call while listening (a new round) replaces them.
 let cb = { onNote() {}, onRelease() {}, onLevel() {} };
-// The player's tuning in semitones from A = 440 (an instrument played softly or cold runs
-// flat; one alto recorder sat 40 cents flat on every note). Notes are named relative to it,
-// so a note 40 cents flat is still that note, not halfway to the one below. It's learned
-// as you play, from steady notes.
-let offset = 0;
-export const tuningCents = () => Math.round(offset * 100);
-
-export async function startMic(onNote, onRelease = () => {}, onLevel = () => {}, { lowest = 40, record = false, tuning = 0 } = {}) {
+export async function startMic(onNote, onRelease = () => {}, onLevel = () => {}, { lowest = 40, record = false } = {}) {
   const minHz = 0.9 * 440 * Math.pow(2, (lowest - 69) / 12);
   cb = { onNote, onRelease, onLevel };
-  offset = Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, tuning / 100));
   if (stream) { startRecording(record); return { ok: true }; }
   if (!navigator.mediaDevices?.getUserMedia) return { ok: false, error: 'This browser can\'t use the microphone.' };
   try {
@@ -92,7 +86,7 @@ export async function startMic(onNote, onRelease = () => {}, onLevel = () => {},
       if (recording) log.push([Math.round(now - t0), +rms.toFixed(4), Math.round((detect.raw || 0) * 10) / 10, +detect.clarity.toFixed(3)]);
     } else if (recording) log.push([Math.round(now - t0), +rms.toFixed(4), 0, 0]);
     if (hz) heard = { hz, at: now };
-    const exact = hz ? 69 + 12 * Math.log2(hz / 440) - offset : 0;
+    const exact = hz ? 69 + 12 * Math.log2(hz / 440) : 0;
     let midi = hz ? Math.round(exact) : null;
     // Hold on to the current note through small wobbles, so it doesn't flicker to a neighbour.
     if (hz && current !== null && Math.abs(exact - current) < STAY) midi = current;
@@ -105,16 +99,7 @@ export async function startMic(onNote, onRelease = () => {}, onLevel = () => {},
       if (current !== null) { cb.onRelease(current, now, true); current = null; }
       return;
     }
-    if (midi === current) {
-      candidate = null;
-      count = 0;
-      // Learn the tuning from clean, steady notes.
-      if (steady && detect.clarity >= 0.95) {
-        offset += LEARN * (exact - midi);
-        offset = Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, offset));
-      }
-      return;
-    }
+    if (midi === current) { candidate = null; count = 0; return; }
     if (midi !== candidate) { candidate = midi; count = 1; firstHeard = now; return; }
     if (!steady) { count = 1; return; } // still gliding into the note
     if (++count < CONFIRM) return;
@@ -154,7 +139,7 @@ export const heardPitch = () => (performance.now() - heard.at < 150 ? heard.hz :
 // What the microphone heard since startMic (when recording): the check log, and the sound
 // as a base64 string. Stops the recording.
 export async function takeRecording() {
-  const out = { startedAt: t0, checksEveryMs: 12, log: log.slice(), sampleRate: ctx?.sampleRate, tuningCents: tuningCents() };
+  const out = { startedAt: t0, checksEveryMs: 12, log: log.slice(), sampleRate: ctx?.sampleRate };
   if (recorder && recorder.state !== 'inactive') {
     await new Promise((res) => { recorder.onstop = res; recorder.stop(); });
     const blob = new Blob(chunks, { type: recorder.mimeType });
