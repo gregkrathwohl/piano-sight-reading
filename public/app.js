@@ -627,6 +627,8 @@ function showResults({ stars, title, stats }) {
   const box = $('again').parentElement;
   if (passed) box.prepend($('next')); else { box.prepend($('again')); $('toMenu').before($('next')); }
   $('next').classList.toggle('hidden', !showNext); // after className, which resets it
+  // Locked means locked: it shows, so you know there's a next level, but can't be tapped.
+  $('next').disabled = !canNext;
   $('openReview').classList.toggle('hidden', !(game.mode === 'read' && game.lastRun?.canReplay));
   // The results sit over the page you just played; Review closes them to look at it.
   $('game').classList.remove('reviewing');
@@ -665,6 +667,7 @@ function showWarmupResults(title, stats) {
   $('again').className = 'btn green';
   $('again').textContent = 'Keep warming up';
   $('next').className = 'btn';
+  $('next').disabled = false;
   $('next').textContent = real ? `Play level ${real}` : 'Play your level';
   const box = $('again').parentElement;
   box.prepend($('again'));
