@@ -182,7 +182,9 @@ const testStars = (path, n) => progress.tests[path][n] || 0;
 // One star (or any medal) on a level opens the next.
 const passed = (path, n) => pathStars(path, n) >= 1 || testStars(path, n) >= 1;
 // Tune levels are optional: a level opens once the level before it that isn't a tune is passed.
-const pathUnlocked = (path, n) => n === 1 || prevCoreLevel(n) < 1 || passed(path, prevCoreLevel(n)) || passed(path, n);
+// Passing a level you reached early (from All levels) doesn't open anything: progress goes
+// through the levels before it, so your level and the Next button always agree.
+const pathUnlocked = (path, n) => n === 1 || prevCoreLevel(n) < 1 || passed(path, prevCoreLevel(n));
 // Read-ahead stars: both Notes and Rhythm must reach the bar, so the lower one decides.
 // 85+ in both passes the level (1 star), 90+ is 2 stars, 98+ is 3 stars.
 const STAR_BARS = [85, 90, 98];
