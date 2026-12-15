@@ -596,8 +596,9 @@ function showResults({ stars, title, stats }) {
     const after = steps.at(-1) ?? 0;
     const before = game.scored ? steps.at(-2) ?? 0 : after;
     meter = { before, after };
-    if (after < METER) stars = 0; // not passed yet: no stars saved
-    if (after < METER && roundStars >= 1) title = `Good round! ${METER - after} more ★ to pass`;
+    stars = after < METER ? 0 : Math.max(1, roundStars); // not passed yet: no stars saved
+    if (after >= METER) title = 'Level passed!';
+    else if (roundStars >= 1) title = `Good round! ${METER - after} more ★ to pass`;
   }
   if (stars > (st.stars[game.index] || 0)) {
     st.stars[game.index] = stars;
@@ -659,6 +660,8 @@ function meterSteps(path, n) {
 function showMeter(meter) {
   const box = $('meter');
   box.classList.toggle('hidden', !meter);
+  $('meterText').classList.toggle('hidden', !meter);
+  $('stars').classList.toggle('hidden', !!meter); // one row of stars: the meter replaces this round's
   if (!meter) return;
   const { before, after } = meter;
   let html = '';
@@ -670,7 +673,7 @@ function showMeter(meter) {
   }
   const change = after > before ? `+${after - before} ★ · ` : after < before ? '−1 ★ · ' : '';
   $('meterSlots').innerHTML = html;
-  $('meterText').textContent = after >= METER ? 'Level passed!' : `${change}${after} of ${METER} to pass`;
+  $('meterText').textContent = `${change}${after} of ${METER}${after >= METER ? '' : ' to pass'}`;
 }
 // 5 rounds in a row on this level under 75, with no warm-up since the first of them.
 const STUCK_ROUNDS = 5;
@@ -690,6 +693,7 @@ function warmupTarget(n) {
 // A warm-up shows its scores but no stars, then offers another go or your real level.
 function showWarmupResults(title, stats) {
   $('stuckNote').classList.add('hidden');
+  showMeter(null);
   $('stars').textContent = '🔥';
   $('resultTitle').textContent = title;
   $('resultStats').innerHTML = stats.map(([v, label]) => `<div><b>${v}</b><span>${label}</span></div>`).join('');
