@@ -606,8 +606,7 @@ function showResults({ stars, title, stats }) {
   const canNext = game.mode === 'read'
     ? game.index < MAX_LEVEL && pathUnlocked(game.level.path, game.index + 1)
     : game.index + 1 < MODES[game.mode].levels.length && unlocked(game.mode, game.index + 1);
-  // Not passed (yet): the main button is Try again, and the next level shows locked
-  // (still tappable, but not the thing to do next).
+  // Not passed (yet): the main button is Try again, and the next level shows greyed out and locked.
   const passed = consistent ? (st.stars[game.index] || 0) >= 1 : stars > 0;
   // Stuck: several rounds here well under the bar. Suggest warming up a few levels back.
   const stuck = consistent && !passed && isStuck(game.level.path, game.index);
@@ -619,7 +618,7 @@ function showResults({ stars, title, stats }) {
   }
   const nextExists = game.mode === 'read' ? game.index < MAX_LEVEL : game.index + 1 < MODES[game.mode].levels.length;
   const showNext = passed ? canNext : nextExists && game.mode === 'read';
-  $('next').className = passed ? 'btn green' : 'ghost';
+  $('next').className = passed ? 'btn green' : 'btn';
   $('next').textContent = passed ? 'Next level' : 'Next level 🔒';
   $('again').className = passed || stuck ? 'btn' : 'btn green';
   $('again').textContent = passed ? 'Play again' : 'Try again';
@@ -849,8 +848,10 @@ function renderSyllabus() {
   for (const row of $('sylList').querySelectorAll('.lvRow')) {
     row.addEventListener('click', () => {
       const n = +row.dataset.n;
-      if (n > top && !confirm(`You're not at level ${n} yet. Want to try it anyway?`)) return;
-      startLevel('read', n);
+      if (n <= top) return startLevel('read', n);
+      $('lockedTitle').textContent = `Level ${n}: ${levelFor(path, n).title}`;
+      $('lockedTry').onclick = () => { $('lockedAsk').classList.add('hidden'); startLevel('read', n); };
+      $('lockedAsk').classList.remove('hidden');
     });
   }
   show('syllabus');
@@ -999,6 +1000,7 @@ $('quit').addEventListener('click', () => {
     renderMenu();
   }
 });
+$('lockedCancel').addEventListener('click', () => $('lockedAsk').classList.add('hidden'));
 $('toMenu').addEventListener('click', renderMenu);
 
 // Review: the results close, leaving the page exactly as it was when you finished, with
