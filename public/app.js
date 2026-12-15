@@ -437,12 +437,14 @@ function startRead() {
 // and whether they were held for their full length (worked out in readahead.js).
 function finishRead(r) {
   game.lastRun = r;
+  game.scored = false;
   const notes = r.total ? Math.round((100 * r.hits) / (r.total + r.extra)) : 0;
   const rhythm = r.rhythm;
   // Stars need at least 4 bars, so quitting early can't earn them.
   let stars = 0;
   if (r.beats >= 16 && r.total >= 4) stars = readStars(notes, rhythm);
   if (r.beats >= 16 && r.total >= 4) {
+    game.scored = true;
     progress.history.push({ t: Date.now(), path: game.level.path, n: game.index, notes, rhythm, stars, v: 2, test: game.test || undefined, warmup: game.warmup || undefined });
     if (game.test && stars > (progress.tests[game.level.path][game.index] || 0)) progress.tests[game.level.path][game.index] = stars;
     if (progress.history.length > 1000) progress.history.splice(0, progress.history.length - 1000);
@@ -583,18 +585,24 @@ function showResults({ stars, title, stats }) {
   if (game.warmup) return showWarmupResults(title, stats);
   // Practice earns stars; a test earns a medal (saved in finishRead) instead.
   const st = game.test ? { stars: {} } : game.mode === 'read' ? { stars: progress.paths[game.level.path] } : modeState(game.mode);
-  // Read ahead: a level's stars are your second-best of your last 3 rounds on it, so one
-  // lucky round doesn't pass it; two good rounds out of three do.
+  // Read ahead: a level passes by filling a 3-star meter. Each round adds its stars and a
+  // 0-star round takes one away, so one lucky round doesn't pass it; steady good ones do.
   const roundStars = stars;
   const consistent = game.mode === 'read' && !game.test;
-  if (consistent) stars = steadyStars(game.level.path, game.index);
   const wasPassed = (st.stars[game.index] || 0) >= 1;
+  let meter = null;
+  if (consistent && !wasPassed) {
+    const steps = meterSteps(game.level.path, game.index);
+    const after = steps.at(-1) ?? 0;
+    const before = game.scored ? steps.at(-2) ?? 0 : after;
+    meter = { before, after };
+    if (after < METER) stars = 0; // not passed yet: no stars saved
+    if (after < METER && roundStars >= 1) title = `Good round! ${METER - after} more ★ to pass`;
+  }
   if (stars > (st.stars[game.index] || 0)) {
     st.stars[game.index] = stars;
     saveProgress();
   }
-  // One good round, not two yet: say so.
-  if (consistent && !wasPassed && roundStars >= 1 && stars < 1) title = 'Good round! One more like it passes the level';
   // A newly unlocked level becomes the one the menu offers next.
   if (game.mode === 'read' && game.index < MAX_LEVEL && pathUnlocked(game.level.path, game.index + 1)) {
     progress.read.pick[game.level.path] = game.index + 1;
@@ -603,6 +611,7 @@ function showResults({ stars, title, stats }) {
   $('stars').textContent = game.test ? MEDALS[shownStars] || '–' : starText(shownStars);
   $('resultTitle').textContent = title;
   $('resultStats').innerHTML = stats.map(([v, label]) => `<div><b>${v}</b><span>${label}</span></div>`).join('');
+  showMeter(meter);
   const canNext = game.mode === 'read'
     ? game.index < MAX_LEVEL && pathUnlocked(game.level.path, game.index + 1)
     : game.index + 1 < MODES[game.mode].levels.length && unlocked(game.mode, game.index + 1);
@@ -636,10 +645,32 @@ function showResults({ stars, title, stats }) {
 
 // Practice rounds on a level (not tests or warm-ups), oldest first.
 const roundsOn = (path, n) => progress.history.filter((h) => h.path === path && h.n === n && h.v && !h.test && !h.warmup);
-// Second-best stars of the last 3 rounds: 2 good rounds of 3 earn them.
-function steadyStars(path, n) {
-  const last = roundsOn(path, n).slice(-3).map((h) => h.stars).sort((a, b) => b - a);
-  return last[1] || 0;
+// The pass meter: rounds since the rule began (2026-12-15) add their stars, a 0-star round
+// takes one away, and it stops once full. Returns the meter after each round.
+const METER = 3;
+function meterSteps(path, n) {
+  let m = 0;
+  return roundsOn(path, n).filter((h) => h.t >= METER_START).map((h) => {
+    if (m < METER) m = h.stars ? Math.min(METER, m + h.stars) : Math.max(0, m - 1);
+    return m;
+  });
+}
+// Three star slots: the stars you had stay, new ones pop in, a lost one fades away.
+function showMeter(meter) {
+  const box = $('meter');
+  box.classList.toggle('hidden', !meter);
+  if (!meter) return;
+  const { before, after } = meter;
+  let html = '';
+  for (let i = 0; i < METER; i++) {
+    const had = i < before, has = i < after;
+    const cls = has && had ? 'on' : has ? 'on pop' : had ? 'lose' : '';
+    const delay = has && !had ? (i - before) * 0.25 + 0.3 : 0.4;
+    html += `<i class="${cls}" style="animation-delay:${delay}s">★</i>`;
+  }
+  const change = after > before ? `+${after - before} ★ · ` : after < before ? '−1 ★ · ' : '';
+  $('meterSlots').innerHTML = html;
+  $('meterText').textContent = after >= METER ? 'Level passed!' : `${change}${after} of ${METER} to pass`;
 }
 // 5 rounds in a row on this level under 75, with no warm-up since the first of them.
 const STUCK_ROUNDS = 5;
@@ -917,7 +948,7 @@ function checkReportServer() {
 }
 addEventListener('focus', () => { if (!$('menu').classList.contains('hidden')) checkReportServer(); });
 
-const RULE_2_OF_3 = Date.UTC(2026, 11, 15, 12);
+const METER_START = Date.UTC(2026, 11, 15, 12);
 // A small line chart: the highest level reached on each day you practiced (last 14 practice days).
 function renderProgress(path) {
   const rounds = progress.history.filter((h) => h.path === path);
@@ -925,13 +956,19 @@ function renderProgress(path) {
   if (!rounds.length) return;
   const days = [];
   let best = 0;
-  const recent = {}; // level -> stars of its last rounds, to apply the 2-of-3 rule as it was then
+  const meters = {}; // level -> its pass meter, to apply the rule as it was then
   for (const h of rounds) {
     const good = h.v ? h.stars >= 1 : h.stars >= 2; // older rounds needed two stars
-    const prev = (recent[h.n] ??= []);
-    // Before the 2-of-3 rule (2026-12-15) one good round passed.
-    const passed = h.t < RULE_2_OF_3 || h.test ? good : good && prev.slice(-2).filter(Boolean).length >= 1;
-    if (!h.test && !h.warmup) prev.push(good);
+    // Before the meter (2026-12-15) one good round passed.
+    let passed = good;
+    if (h.t >= METER_START && !h.test) {
+      if (h.warmup) passed = false;
+      else {
+        const m = meters[h.n] ?? 0;
+        meters[h.n] = m >= METER ? m : h.stars ? Math.min(METER, m + h.stars) : Math.max(0, m - 1);
+        passed = meters[h.n] >= METER;
+      }
+    }
     best = Math.max(best, passed ? Math.min(MAX_LEVEL, h.n + 1) : h.n);
     const day = new Date(h.t).toDateString();
     if (days.length && days[days.length - 1].day === day) days[days.length - 1].level = best;

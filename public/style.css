@@ -269,3 +269,15 @@ button.ghost { background: none; border: none; padding: 12px 16px; color: var(--
 .stuckNote .btn { margin-top: 10px; width: 100%; }
 button:disabled { opacity: .5; cursor: default; }
 .lockedText { color: var(--muted); margin: 6px 0 16px; }
+/* Pass meter: 3 star slots on the results card. */
+.meter { margin: -8px 0 18px; }
+.meterSlots { display: flex; justify-content: center; gap: 10px; font-size: 34px; line-height: 1; }
+.meterSlots i { font-style: normal; color: var(--line); position: relative; display: inline-block; }
+.meterSlots i.on { color: var(--gold); }
+.meterSlots i.pop { animation: starPop .55s cubic-bezier(.3, 1.6, .5, 1) backwards; }
+.meterSlots i.pop::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; border: 3px solid var(--gold); opacity: 0; animation: starBurst .6s ease-out; animation-delay: inherit; }
+.meterSlots i.lose { color: var(--line); animation: starLose .9s ease-in backwards; }
+.meterText { margin-top: 8px; color: var(--muted); font-weight: 800; }
+@keyframes starPop { 0% { transform: scale(0); color: var(--line); } 60% { transform: scale(1.35); } 100% { transform: scale(1); } }
+@keyframes starBurst { 0% { transform: scale(.4); opacity: .9; } 100% { transform: scale(1.8); opacity: 0; } }
+@keyframes starLose { 0% { color: var(--gold); transform: none; } 45% { color: var(--gold); transform: translateY(6px) scale(.75); opacity: .2; } 100% { color: var(--line); transform: none; opacity: 1; } }
