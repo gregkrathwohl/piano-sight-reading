@@ -124,9 +124,19 @@ const keyLessons = (key, extras = []) => {
     lv([0, 7], 2, ['quarters', 'halves', 'eighths'], 70, `${name}: eighth notes`),
     { ...lv([-3, 7], 4, ['quarters', 'halves', 'eighths'], 70, `${name}: arpeggios`), style: 'arpeggio', tip: 'arpeggio' },
     lv([0, 7], 3, ALL, 75, `${name}: dotted rhythms`),
-    tune(lv([0, 7], 3, ALL, 75), `${name}: a tune`),
     busy(lv([-3, 7], 4, [...ALL, ...extras], 75, `${name}: low to high`), 4),
     busy(lv([-3, 7], 4, [...ALL, ...extras], 80, `${name} review`), 4.6),
+  ].map((st) => ({ ...st, key }));
+};
+
+// After a key's review: a few levels of real tunes with everything learned in that key.
+// Nothing new to learn here, just music; they're optional (the next key opens without them).
+const tuneSet = (key, extras = []) => {
+  const name = KEYS[key].name;
+  return [
+    tune(lv([0, 7], 3, ALL, 70), `${name} tunes: easy pace`),
+    tune(lv([-3, 7], 4, [...ALL, ...extras], 75), `${name} tunes: full range`),
+    tune(lv([-3, 7], 4, [...ALL, ...extras], 80), `${name} tunes: up to speed`),
   ].map((st) => ({ ...st, key }));
 };
 
@@ -163,17 +173,21 @@ const EVERYTHING = [...ALL, 'syncopation', 'sixteenths', 'triplets'];
 // (back in an easy key), then a couple more keys.
 // Every stage belongs to a unit, shown as a section heading on the all-levels screen.
 const unit = (name, stages) => stages.map((st) => ({ ...st, unit: name }));
-const keyUnit = (key, extras) => unit(KEYS[key].name, keyLessons(key, extras));
+const keyUnit = (key, extras) => [
+  ...unit(KEYS[key].name, keyLessons(key, extras)),
+  ...unit(`Tunes in ${KEYS[key].name}`, tuneSet(key, extras)),
+];
 const S16 = ['sixteenths'];
 const S16S = ['sixteenths', 'syncopation'];
 const S16ST = ['sixteenths', 'syncopation', 'triplets'];
 
-// Units before the keys: the path through C, with a tune level after the octave and after the rhythms.
+// Units before the keys: the path through C, then tunes in C.
 const C_UNITS = [
   ...unit('First notes', C_LESSONS.slice(0, 8)),
-  ...unit('The octave', [...C_LESSONS.slice(8, 13), tune(C_LESSONS[10], 'A tune across the octave')]),
-  ...unit('Rhythm', [...C_LESSONS.slice(13, 19), tune(C_LESSONS[18], 'A tune with all the rhythms')]),
+  ...unit('The octave', C_LESSONS.slice(8, 13)),
+  ...unit('Rhythm', C_LESSONS.slice(13, 19)),
   ...unit('Low and high', C_LESSONS.slice(19)),
+  ...unit('Tunes in C major', tuneSet('C')),
 ];
 const STAGES = [
   ...C_UNITS,
@@ -222,13 +236,43 @@ export function migrateLevelV3(n) {
 }
 
 // Tune levels were slotted in between existing levels. Level n from before them moves to
-// where that same level is now.
-const V3_TO_NOW = STAGES.map((st, i) => (st.tune ? 0 : i + 1)).filter(Boolean);
+// where that same level is now (via the V4 layout, then migrateLevelV5).
+const V4_STAGE_COUNT = V4_LAYOUT().length;
+const V3_TO_V4 = V4_LAYOUT().map((st, i) => (st.tune ? 0 : i + 1)).filter(Boolean);
 export function migrateLevelV4(n) {
-  if (n <= V3_TO_NOW.length) return V3_TO_NOW[n - 1];
-  return Math.min(MAX_LEVEL, n + (STAGES.length - V3_TO_NOW.length));
+  if (n <= V3_TO_V4.length) return V3_TO_V4[n - 1];
+  return n + (V4_STAGE_COUNT - V3_TO_V4.length);
+}
+
+// The V4 layout: one tune level inside each key (before "low to high"), and two in C
+// (after the octave and after the rhythms). Each listed as unit|title, or tune|key.
+function V4_LAYOUT() {
+  const ids = [];
+  for (const st of STAGES) {
+    if (st.tune) continue;
+    // (The mastery levels after these are numbered on from the end.)
+    if (st.title === 'Octave with leaps' || st.title === 'All the rhythms') { ids.push({ id: `${st.unit}|${st.title}` }, { tune: 'C' }); continue; }
+    if (st.key && st.title === `${KEYS[st.key].name}: low to high`) ids.push({ tune: st.key });
+    ids.push({ id: `${st.unit}|${st.title}` });
+  }
+  return ids;
+}
+// Tune levels moved to a set at the end of each key. Level n from the V4 layout moves to
+// where that same level is now; an old tune level moves to the first of its key's tunes.
+const NOW_INDEX = new Map(STAGES.map((st, i) => [st.tune ? `tune|${st.key}` : `${st.unit}|${st.title}`, i + 1]).reverse());
+export function migrateLevelV5(n) {
+  const old = V4_LAYOUT();
+  if (n > old.length) return Math.min(MAX_LEVEL, n - old.length + STAGES.length);
+  const st = old[n - 1];
+  return NOW_INDEX.get(st.tune ? `tune|${st.tune}` : st.id) ?? n;
 }
 export const isTuneLevel = (n) => n <= STAGES.length && !!STAGES[n - 1].tune;
+// The nearest level before n that isn't a tune level (tune levels don't block the way on).
+export function prevCoreLevel(n) {
+  let k = n - 1;
+  while (k >= 1 && isTuneLevel(k)) k--;
+  return k;
+}
 
 const TIPS = {
   three: 'Put your thumb on the first note and keep one finger on each key. Play one note on each click, and keep going even if you miss one.',

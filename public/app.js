@@ -2,7 +2,7 @@ import { initMIDI, midiName, CLICK_KEY, chosenClick, CLICK_SOUNDS, sendNote, pia
 import { $, show, starText, buildKeyboard, flashKey } from './ui.js?v=dev';
 import * as S from './staff.js?v=dev';
 import { noteLabel, randomNote, fingerFor, LETTERS, parseNote } from './notes.js?v=dev';
-import { levelFor, MAX_LEVEL, migrateLevelV3, migrateLevelV4, isTuneLevel } from './curriculum.js?v=dev';
+import { levelFor, MAX_LEVEL, migrateLevelV3, migrateLevelV4, migrateLevelV5, isTuneLevel, prevCoreLevel } from './curriculum.js?v=dev';
 import { startCheck, stopCheck, checkNote, checkRunning } from './check.js?v=dev';
 import { INSTRUMENTS, instrumentSetup, fingeringSVG } from './instruments.js?v=dev';
 import { startMic, stopMic, micRunning, heardPitch, takeRecording } from './pitch.js?v=dev';
@@ -147,6 +147,22 @@ if (!progress.levelsV4) {
   progress.levelsV4 = true;
   localStorage.setItem(STORE_KEY, JSON.stringify(progress));
 }
+// Tune levels moved from inside each key to a set of three at its end.
+if (!progress.levelsV5) {
+  const move = (book) => {
+    const out = {};
+    for (const [k, v] of Object.entries(book || {})) { const m = migrateLevelV5(+k); out[m] = Math.max(out[m] || 0, v); }
+    return out;
+  };
+  for (const path of ['right', 'left']) {
+    progress.paths[path] = move(progress.paths[path]);
+    progress.tests[path] = move(progress.tests[path]);
+    if (progress.read.pick?.[path]) progress.read.pick[path] = migrateLevelV5(progress.read.pick[path]);
+  }
+  for (const h of progress.history) if (h.n) h.n = migrateLevelV5(h.n);
+  progress.levelsV5 = true;
+  localStorage.setItem(STORE_KEY, JSON.stringify(progress));
+}
 progress.fingers ??= true;
 const saveProgress = () => localStorage.setItem(STORE_KEY, JSON.stringify(progress));
 
@@ -165,8 +181,8 @@ const testStars = (path, n) => progress.tests[path][n] || 0;
 // Two stars in practice, or a silver medal in the test, opens the next level.
 // One star (or any medal) on a level opens the next.
 const passed = (path, n) => pathStars(path, n) >= 1 || testStars(path, n) >= 1;
-// Tune levels were added later: if you'd already played past one, the levels after it stay open.
-const pathUnlocked = (path, n) => n === 1 || passed(path, n - 1) || (isTuneLevel(n - 1) && passed(path, n));
+// Tune levels are optional: a level opens once the level before it that isn't a tune is passed.
+const pathUnlocked = (path, n) => n === 1 || prevCoreLevel(n) < 1 || passed(path, prevCoreLevel(n)) || passed(path, n);
 // Read-ahead stars: both Notes and Rhythm must reach the bar, so the lower one decides.
 // 85+ in both passes the level (1 star), 90+ is 2 stars, 98+ is 3 stars.
 const STAR_BARS = [85, 90, 98];
@@ -563,32 +579,49 @@ async function sendMicReport() {
 }
 
 function showResults({ stars, title, stats }) {
+  const shownStars = stars;
   if (game.warmup) return showWarmupResults(title, stats);
   // Practice earns stars; a test earns a medal (saved in finishRead) instead.
   const st = game.test ? { stars: {} } : game.mode === 'read' ? { stars: progress.paths[game.level.path] } : modeState(game.mode);
+  // Read ahead: a level's stars are your second-best of your last 3 rounds on it, so one
+  // lucky round doesn't pass it; two good rounds out of three do.
+  const roundStars = stars;
+  const consistent = game.mode === 'read' && !game.test;
+  if (consistent) stars = steadyStars(game.level.path, game.index);
+  const wasPassed = (st.stars[game.index] || 0) >= 1;
   if (stars > (st.stars[game.index] || 0)) {
     st.stars[game.index] = stars;
     saveProgress();
   }
+  // One good round, not two yet: say so.
+  if (consistent && !wasPassed && roundStars >= 1 && stars < 1) title = 'Good round! One more like it passes the level';
   // A newly unlocked level becomes the one the menu offers next.
   if (game.mode === 'read' && game.index < MAX_LEVEL && pathUnlocked(game.level.path, game.index + 1)) {
     progress.read.pick[game.level.path] = game.index + 1;
     saveProgress();
   }
-  $('stars').textContent = game.test ? MEDALS[stars] || '–' : starText(stars);
+  $('stars').textContent = game.test ? MEDALS[shownStars] || '–' : starText(shownStars);
   $('resultTitle').textContent = title;
   $('resultStats').innerHTML = stats.map(([v, label]) => `<div><b>${v}</b><span>${label}</span></div>`).join('');
   const canNext = game.mode === 'read'
     ? game.index < MAX_LEVEL && pathUnlocked(game.level.path, game.index + 1)
     : game.index + 1 < MODES[game.mode].levels.length && unlocked(game.mode, game.index + 1);
-  // Not passed this time: the main button is Try again, and the next level shows locked
+  // Not passed (yet): the main button is Try again, and the next level shows locked
   // (still tappable, but not the thing to do next).
-  const passed = stars > 0;
+  const passed = consistent ? (st.stars[game.index] || 0) >= 1 : stars > 0;
+  // Stuck: several rounds here well under the bar. Suggest warming up a few levels back.
+  const stuck = consistent && !passed && isStuck(game.level.path, game.index);
+  $('stuckNote').classList.toggle('hidden', !stuck);
+  if (stuck) {
+    const back = warmupTarget(game.index);
+    $('stuckWarm').textContent = `🔥 Warm up on level ${back}`;
+    $('stuckWarm').onclick = () => { const real = game.index; startLevel('read', back, false, false, true); game.realLevel = real; };
+  }
   const nextExists = game.mode === 'read' ? game.index < MAX_LEVEL : game.index + 1 < MODES[game.mode].levels.length;
   const showNext = passed ? canNext : nextExists && game.mode === 'read';
   $('next').className = passed ? 'btn green' : 'ghost';
   $('next').textContent = passed ? 'Next level' : 'Next level 🔒';
-  $('again').className = passed ? 'btn' : 'btn green';
+  $('again').className = passed || stuck ? 'btn' : 'btn green';
   $('again').textContent = passed ? 'Play again' : 'Try again';
   // Order: the main button first.
   const box = $('again').parentElement;
@@ -600,8 +633,31 @@ function showResults({ stars, title, stats }) {
   $('results').classList.remove('hidden');
 }
 
+// Practice rounds on a level (not tests or warm-ups), oldest first.
+const roundsOn = (path, n) => progress.history.filter((h) => h.path === path && h.n === n && h.v && !h.test && !h.warmup);
+// Second-best stars of the last 3 rounds: 2 good rounds of 3 earn them.
+function steadyStars(path, n) {
+  const last = roundsOn(path, n).slice(-3).map((h) => h.stars).sort((a, b) => b - a);
+  return last[1] || 0;
+}
+// 5 rounds in a row on this level under 75, with no warm-up since the first of them.
+const STUCK_ROUNDS = 5;
+const STUCK_SCORE = 75;
+function isStuck(path, n) {
+  const rounds = roundsOn(path, n).slice(-STUCK_ROUNDS);
+  if (rounds.length < STUCK_ROUNDS || rounds.some((h) => Math.min(h.notes, h.rhythm) >= STUCK_SCORE)) return false;
+  return !progress.history.some((h) => h.path === path && h.warmup && h.t > rounds[0].t);
+}
+// Three levels back, skipping tune levels.
+function warmupTarget(n) {
+  let k = Math.max(1, n - 3);
+  while (k > 1 && isTuneLevel(k)) k--;
+  return k;
+}
+
 // A warm-up shows its scores but no stars, then offers another go or your real level.
 function showWarmupResults(title, stats) {
+  $('stuckNote').classList.add('hidden');
   $('stars').textContent = '🔥';
   $('resultTitle').textContent = title;
   $('resultStats').innerHTML = stats.map(([v, label]) => `<div><b>${v}</b><span>${label}</span></div>`).join('');
@@ -857,6 +913,7 @@ function checkReportServer() {
 }
 addEventListener('focus', () => { if (!$('menu').classList.contains('hidden')) checkReportServer(); });
 
+const RULE_2_OF_3 = Date.UTC(2026, 11, 15, 12);
 // A small line chart: the highest level reached on each day you practiced (last 14 practice days).
 function renderProgress(path) {
   const rounds = progress.history.filter((h) => h.path === path);
@@ -864,8 +921,13 @@ function renderProgress(path) {
   if (!rounds.length) return;
   const days = [];
   let best = 0;
+  const recent = {}; // level -> stars of its last rounds, to apply the 2-of-3 rule as it was then
   for (const h of rounds) {
-    const passed = h.v ? h.stars >= 1 : h.stars >= 2; // older rounds needed two stars
+    const good = h.v ? h.stars >= 1 : h.stars >= 2; // older rounds needed two stars
+    const prev = (recent[h.n] ??= []);
+    // Before the 2-of-3 rule (2026-12-15) one good round passed.
+    const passed = h.t < RULE_2_OF_3 || h.test ? good : good && prev.slice(-2).filter(Boolean).length >= 1;
+    if (!h.test && !h.warmup) prev.push(good);
     best = Math.max(best, passed ? Math.min(MAX_LEVEL, h.n + 1) : h.n);
     const day = new Date(h.t).toDateString();
     if (days.length && days[days.length - 1].day === day) days[days.length - 1].level = best;
