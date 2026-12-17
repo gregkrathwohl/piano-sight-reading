@@ -176,6 +176,22 @@ if (!progress.levelsV6) {
   progress.levelsV6 = true;
   localStorage.setItem(STORE_KEY, JSON.stringify(progress));
 }
+// Trophies, one per read-ahead level: 1 bronze (passed), 2 silver (passed again at the
+// level's own tempo), 3 gold (the test, no helpers, ★★★). { tier, at }: at is when it last
+// went up, so silver only counts rounds after bronze. Stars are just for the round now.
+if (!progress.trophies) {
+  progress.trophies = { right: {}, left: {} };
+  const now = Date.now();
+  for (const path of ['right', 'left']) {
+    const nums = new Set([...Object.keys(progress.paths[path] || {}), ...Object.keys(progress.tests[path] || {})]);
+    for (const k of nums) {
+      const pass = (progress.paths[path][k] || 0) >= 1 || (progress.tests[path][k] || 0) >= 1;
+      const tier = (progress.tests[path][k] || 0) === 3 ? 3 : pass ? 1 : 0;
+      if (tier) progress.trophies[path][k] = { tier, at: now };
+    }
+  }
+  localStorage.setItem(STORE_KEY, JSON.stringify(progress));
+}
 progress.fingers ??= true;
 const saveProgress = () => localStorage.setItem(STORE_KEY, JSON.stringify(progress));
 
@@ -191,7 +207,6 @@ const unlocked = (mode, i) => i === 0 || starsFor(mode, i - 1) >= 1;
 // Read-ahead paths: levels are numbered from 1.
 const pathStars = (path, n) => progress.paths[path][n] || 0;
 const testStars = (path, n) => progress.tests[path][n] || 0;
-// Two stars in practice, or a silver medal in the test, opens the next level.
 // One star (or any medal) on a level opens the next.
 const passed = (path, n) => pathStars(path, n) >= 1 || testStars(path, n) >= 1;
 // Tune levels are optional: a level opens once the level before it that isn't a tune is passed.
@@ -206,6 +221,15 @@ function readStars(notes, rhythm) {
 }
 const MEDALS = ['', '🥉', '🥈', '🥇'];
 const MEDAL_NAMES = ['', 'Bronze', 'Silver', 'Gold'];
+const trophyOf = (path, n) => progress.trophies[path][n]?.tier || 0;
+function raiseTrophy(path, n, tier) {
+  if (tier <= trophyOf(path, n)) return false;
+  progress.trophies[path][n] = { tier, at: Date.now() };
+  return true;
+}
+// Silver and gold need the level's own tempo: Normal speed or faster.
+const speedX = () => (SPEEDS[progress.read.speed] || SPEEDS.normal).x;
+const atTempo = (x) => (x ?? 0) >= 1;
 const highestUnlocked = (path) => {
   let n = 1;
   while (n < MAX_LEVEL && pathUnlocked(path, n + 1)) n++;
@@ -460,7 +484,7 @@ function finishRead(r) {
   if (r.beats >= 16 && r.total >= 4) stars = readStars(notes, rhythm);
   if (r.beats >= 16 && r.total >= 4) {
     game.scored = true;
-    progress.history.push({ t: Date.now(), path: game.level.path, n: game.index, notes, rhythm, stars, v: 2, test: game.test || undefined, warmup: game.warmup || undefined });
+    progress.history.push({ t: Date.now(), path: game.level.path, n: game.index, notes, rhythm, stars, v: 2, x: game.speedX, test: game.test || undefined, warmup: game.warmup || undefined });
     if (game.test && stars > (progress.tests[game.level.path][game.index] || 0)) progress.tests[game.level.path][game.index] = stars;
     if (progress.history.length > 1000) progress.history.splice(0, progress.history.length - 1000);
     saveProgress();
@@ -470,7 +494,7 @@ function finishRead(r) {
     title:
       !(r.beats >= 16 && r.total >= 4) ? 'Too short to score' :
       game.warmup ? (Math.min(notes, rhythm) >= 90 ? 'Nicely warmed up' : 'Warming up') :
-      game.test ? (stars ? `${MEDALS[stars]} ${MEDAL_NAMES[stars]} medal!` : 'No medal yet') :
+      game.test ? (stars === 3 ? (atTempo(game.speedX) ? '🥇 Gold trophy!' : 'All three stars!') : stars ? 'Test passed!' : 'Not this time') :
       notes === 100 && rhythm === 100 ? 'Perfect!' :
       stars === 3 ? 'Excellent!' : stars === 2 ? 'Great!' : stars === 1 ? 'Level passed!' : 'Keep practicing',
     stats: [
@@ -499,7 +523,7 @@ function startLevel(mode, index, skipIntro = false, test = false, warmup = false
   let length = lengthValue(modeState(mode).length);
   if (test && length === Infinity) length = 8; // a test has an end
   if (warmup) length = 16;
-  game = { mode, index, level, length, test, warmup };
+  game = { mode, index, level, length, test, warmup, speedX: speedX() };
   $('levelName').textContent = mode === 'read'
     ? `${test ? '🏆 Test · ' : warmup ? '🔥 Warm-up · ' : ''}${level.path === 'left' ? 'Bass' : 'Treble'} · Level ${index} · ${level.title}`
     : `${index + 1}. ${level.title}`;
@@ -510,7 +534,7 @@ function startLevel(mode, index, skipIntro = false, test = false, warmup = false
     $('introTitle').textContent = test ? `Test: ${level.title}` : warmup ? `Warm-up: ${level.title}` : level.title;
     $('introNew').textContent = test ? 'No helpers this time' : warmup ? `A few levels back, to get your hands going. Scores here don't change your stars.` : level.desc;
     const tip = test
-      ? 'No finger numbers, no green or red, no hold bars. Just read and play, and keep going if you slip. You\'ll see how you did at the end. Bronze passes.'
+      ? 'No finger numbers, no green or red, no hold bars. Just read and play, and keep going if you slip. You\'ll see how you did at the end. ★★★ at Normal speed or faster earns 🥇 gold.'
       : level.tip;
     $('introTip').textContent = tip || '';
     $('introTip').classList.toggle('hidden', !tip);
@@ -610,7 +634,7 @@ function showResults({ stars, title, stats }) {
     const steps = meterSteps(game.level.path, game.index);
     const after = steps.at(-1) ?? 0;
     const before = game.scored ? steps.at(-2) ?? 0 : after;
-    meter = { before, after };
+    meter = { before, after, goal: 'pass' };
     stars = after < METER ? 0 : Math.max(1, roundStars); // not passed yet: no stars saved
     if (after >= METER) title = 'Level passed!';
     else if (roundStars >= 1) title = `Good round! ${METER - after} more ★ to pass`;
@@ -619,15 +643,36 @@ function showResults({ stars, title, stats }) {
     st.stars[game.index] = stars;
     saveProgress();
   }
+  // Trophies: passing earns bronze; after that a second meter, filled at the level's own
+  // tempo, earns silver; the test with ★★★ at tempo earns gold.
+  let note = '';
+  if (game.mode === 'read' && game.scored) {
+    const path = game.level.path, n = game.index;
+    let up = 0;
+    if ((progress.paths[path][n] || 0) >= 1 || (progress.tests[path][n] || 0) >= 1) up = raiseTrophy(path, n, 1) ? 1 : 0;
+    if (game.test && roundStars === 3 && atTempo(game.speedX) && raiseTrophy(path, n, 3)) up = 3;
+    if (consistent && wasPassed && trophyOf(path, n) === 1) {
+      if (atTempo(game.speedX)) {
+        const steps = silverSteps(path, n);
+        const after = steps.at(-1) ?? 0;
+        meter = { before: steps.at(-2) ?? 0, after, goal: 'silver' };
+        if (after >= METER && raiseTrophy(path, n, 2)) { up = 2; title = '🥈 Silver trophy!'; }
+        else if (after < METER && roundStars >= 1) title = `Good round! ${METER - after} more ★ for silver`;
+      } else note = '🥈 Silver needs Normal speed or faster';
+    }
+    if (up === 1) title += ' 🥉 Bronze trophy';
+    if (game.test && trophyOf(path, n) < 3) note = roundStars === 3 ? '🥇 Gold needs Normal speed or faster' : '🥇 Gold needs ★★★';
+    if (up) saveProgress();
+  }
   // A newly unlocked level becomes the one the menu offers next.
   if (game.mode === 'read' && game.index < MAX_LEVEL && pathUnlocked(game.level.path, game.index + 1)) {
     progress.read.pick[game.level.path] = game.index + 1;
     saveProgress();
   }
-  $('stars').textContent = game.test ? MEDALS[shownStars] || '–' : starText(shownStars);
+  $('stars').textContent = starText(shownStars);
   $('resultTitle').textContent = title;
   $('resultStats').innerHTML = stats.map(([v, label]) => `<div><b>${v}</b><span>${label}</span></div>`).join('');
-  showMeter(meter);
+  showMeter(meter, note);
   const canNext = game.mode === 'read'
     ? game.index < MAX_LEVEL && pathUnlocked(game.level.path, game.index + 1)
     : game.index + 1 < MODES[game.mode].levels.length && unlocked(game.mode, game.index + 1);
@@ -665,17 +710,27 @@ const roundsOn = (path, n) => progress.history.filter((h) => h.path === path && 
 // takes one away, and it stops once full. Returns the meter after each round.
 const METER = 3;
 function meterSteps(path, n) {
+  return fillMeter(roundsOn(path, n).filter((h) => h.t >= METER_START));
+}
+// The silver meter: the same rule, over rounds at Normal speed or faster since bronze.
+function silverSteps(path, n) {
+  const since = progress.trophies[path][n]?.at ?? 0;
+  return fillMeter(roundsOn(path, n).filter((h) => h.t > since && atTempo(h.x)));
+}
+function fillMeter(rounds) {
   let m = 0;
-  return roundsOn(path, n).filter((h) => h.t >= METER_START).map((h) => {
+  return rounds.map((h) => {
     if (m < METER) m = h.stars ? Math.min(METER, m + h.stars) : Math.max(0, m - 1);
     return m;
   });
 }
 // Three star slots: the stars you had stay, new ones pop in, a lost one fades away.
-function showMeter(meter) {
+// note: a line under the title when there's no meter (what the next trophy needs).
+function showMeter(meter, note = '') {
   const box = $('meter');
   box.classList.toggle('hidden', !meter);
-  $('meterText').classList.toggle('hidden', !meter);
+  $('meterText').classList.toggle('hidden', !meter && !note);
+  $('meterText').textContent = note;
   $('stars').classList.toggle('hidden', !!meter); // one row of stars: the meter replaces this round's
   if (!meter) return;
   const { before, after } = meter;
@@ -688,7 +743,8 @@ function showMeter(meter) {
   }
   const change = after > before ? `+${after - before} ★ · ` : after < before ? '−1 ★ · ' : '';
   $('meterSlots').innerHTML = html;
-  $('meterText').textContent = `${change}${after} of ${METER}${after >= METER ? '' : ' to pass'}`;
+  const goal = meter.goal === 'silver' ? ' for 🥈 silver' : ' to pass';
+  $('meterText').textContent = `${change}${after} of ${METER}${after >= METER ? '' : goal}`;
 }
 // 5 rounds in a row on this level under 75, with no warm-up since the first of them.
 const STUCK_ROUNDS = 5;
@@ -751,7 +807,6 @@ function picker(id, values, current, label, onPick) {
   }
 }
 
-const starHTML = (n) => '★'.repeat(n) + `<span class="off">${'★'.repeat(3 - n)}</span>`;
 
 function renderMenu() {
   stopReadAhead();
@@ -839,15 +894,20 @@ function renderPath() {
   const n = Math.min(progress.read.pick[path] || top, top);
   const lv = levelFor(path, n);
   $('lvNum').textContent = `Level ${n}`;
-  $('lvStars').innerHTML = starHTML(pathStars(path, n));
+  const tier = trophyOf(path, n);
+  $('lvStars').textContent = MEDALS[tier];
+  $('lvStars').title = tier ? `${MEDAL_NAMES[tier]} trophy` : '';
+  $('lvGoal').textContent = [
+    'Fill 3 ★ to pass and earn 🥉 bronze.',
+    `Next: 🥈 silver. Fill 3 ★ again at Normal speed or faster.`,
+    'Next: 🥇 gold. Take the test: no helpers, ★★★, Normal speed or faster.',
+    '🥇 Gold on this level.',
+  ][tier];
   $('lvTitle').textContent = lv.title;
   $('lvDesc').textContent = lv.desc;
   $('play').onclick = () => startLevel('read', n);
-  const medal = testStars(path, n);
-  $('testBtn').textContent = medal === 3 ? '🥇 Gold medal · take the test again'
-    : medal ? `${MEDALS[medal]} ${MEDAL_NAMES[medal]} medal · go for ${MEDAL_NAMES[medal + 1].toLowerCase()}`
-    : '🏆 Take the test';
-  $('testBtn').classList.toggle('passed', medal > 0);
+  $('testBtn').textContent = tier === 3 ? '🥇 Take the test again' : '🏆 Take the test · go for gold';
+  $('testBtn').classList.toggle('passed', tier === 3);
   $('testBtn').onclick = () => startLevel('read', n, false, true);
   $('warmBtn').onclick = () => { startLevel('read', warmupLevel(path, n), false, false, true); game.realLevel = n; };
   $('allLevels').onclick = () => renderSyllabus();
@@ -863,21 +923,18 @@ function warmupLevel(path, n) {
   return Math.max(1, n - back);
 }
 
-// Every level on this path, in sections: stars from practice, medals from tests.
+// Every level on this path, in sections, each with its trophy.
 // Opens scrolled to where you are. Locked levels can be tried after a warning.
 function renderSyllabus() {
   const path = progress.read.path;
   const top = highestUnlocked(path);
-  let stars = 0;
-  const medals = [0, 0, 0, 0];
+  const trophies = [0, 0, 0, 0];
   let html = '';
   let unitName = null;
   for (let n = 1; n <= MAX_LEVEL; n++) {
     const lv = levelFor(path, n);
-    const st = pathStars(path, n);
-    const md = testStars(path, n);
-    stars += st;
-    medals[md]++;
+    const tier = trophyOf(path, n);
+    trophies[tier]++;
     if (lv.unit !== unitName) {
       if (unitName !== null) html += '</div>';
       unitName = lv.unit;
@@ -889,13 +946,13 @@ function renderSyllabus() {
       `<button class="lvRow ${cls}" data-n="${n}"${n === top ? ' id="sylHere"' : ''}>` +
       `<span class="bubble">${n > top ? '🔒' : n}</span>` +
       `<span class="info"><b>${n > top ? `${n}. ` : ''}${lv.title}</b><small>${lv.desc}</small></span>` +
-      `<span class="marks"><span class="rowStars">${starHTML(st)}</span><span class="medal">${MEDALS[md]}</span></span>` +
+      `<span class="marks"><span class="medal" title="${tier ? MEDAL_NAMES[tier] + ' trophy' : ''}">${MEDALS[tier]}</span></span>` +
       `</button>`;
   }
   html += '</div>';
   $('sylList').innerHTML = html;
   $('sylTitle').textContent = path === 'left' ? 'Bass levels' : 'Treble levels';
-  $('sylTotals').textContent = `★ ${stars}   🥇 ${medals[3]}  🥈 ${medals[2]}  🥉 ${medals[1]}`;
+  $('sylTotals').textContent = `🥇 ${trophies[3]}  🥈 ${trophies[2]}  🥉 ${trophies[1]}`;
   for (const row of $('sylList').querySelectorAll('.lvRow')) {
     row.addEventListener('click', () => {
       const n = +row.dataset.n;
