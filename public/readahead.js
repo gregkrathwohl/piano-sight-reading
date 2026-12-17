@@ -226,9 +226,11 @@ function composeLine(L) {
   const notes = events.filter((e) => e.note);
 
   const fh = run.level.fixedHand;
-  const fingers = fh
-    ? notes.map((e) => (fh.side === 'right' ? e.note.step - fh.lo + 1 : 5 - (e.note.step - fh.lo)))
-    : fingerLine(notes.map((e) => e.note.step), run.side, run.lastFinger);
+  const { drill, drillFingers } = run.level;
+  // A drill line starts in its own hand position, so the finger it ended on doesn't carry over.
+  const fingers = drillFingers ? drillFingers[L % drill.length].split(/\s+/).map(Number)
+    : fh ? notes.map((e) => (fh.side === 'right' ? e.note.step - fh.lo + 1 : 5 - (e.note.step - fh.lo)))
+    : fingerLine(notes.map((e) => e.note.step), run.side, drill ? null : run.lastFinger);
   notes.forEach((e, i) => {
     e.finger = fingers[i];
     // A press belongs to a note if it's within half the gap to its neighbors (at most half a beat).

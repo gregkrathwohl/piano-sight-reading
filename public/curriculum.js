@@ -140,10 +140,63 @@ const tuneSet = (key, extras = []) => {
   ].map((st) => ({ ...st, key }));
 };
 
-// New skills, learned back in C, between the keys.
+// Finger drills: not sight reading. The same written-out lines every round (they loop),
+// so your fingers learn the run and your eyes can rest. Each line is 4 bars in the
+// tune notation of tunes.js (scale degrees from the tonic; s = sixteenth, dh = dotted half).
+// Drills are optional, like tune levels: they never block the way on.
+const x4 = (bar) => [bar, bar, bar, bar].join(' | ');
+const run = (from, dir = 1) => [0, 1, 2, 3].map((k) => `${from + dir * k}s`).join(' ');
+const drill = (range, bpm, title, lines) => ({ range, leap: 1, rhythm: ['quarters', 'sixteenths'], bpm, title, drill: lines, tip: 'drill' });
+const DRILLS = {
+  five: drill([0, 4], 60, 'Drill: five-finger run', [
+    x4(`${run(0)} 4dh`), // C D E F, hold G
+    x4(`${run(4, -1)} 0dh`), // G F E D, hold C
+  ]),
+  upBack: drill([0, 4], 60, 'Drill: up and back', [
+    x4(`${run(0)} ${run(4, -1)} 0h`), // C D E F G F E D, hold C
+    x4(`${run(4, -1)} ${run(0)} 4h`), // G F E D C D E F, hold G
+  ]),
+  shift: drill([0, 8], 60, 'Drill: move your hand up', [
+    [`${run(0)} 4dh`, `${run(4)} 8dh`, `${run(0)} 4dh`, `${run(4)} 8dh`].join(' | '), // C–G, then G–D
+    [`${run(8, -1)} 4dh`, `${run(4, -1)} 0dh`, `${run(8, -1)} 4dh`, `${run(4, -1)} 0dh`].join(' | '),
+  ]),
+  ladder: drill([0, 7], 60, 'Drill: up the scale', [
+    [0, 1, 2, 3].map((d) => `${run(d)} ${d + 4}dh`).join(' | '), // C–G, D–A, E–B, F–C
+    [7, 6, 5, 4].map((d) => `${run(d, -1)} ${d - 4}dh`).join(' | '), // C–F, B–E, A–D, G–C
+  ]),
+  long: drill([0, 8], 60, 'Drill: long runs', [
+    [1, 2, 3].map(() => `${run(0)} ${run(4, -1)} ${run(0)} 4q`).concat(`${run(4, -1)} 0dh`).join(' | '),
+    [1, 2, 3].map(() => `${run(4)} ${run(8, -1)} ${run(4)} 8q`).concat(`${run(8, -1)} 4dh`).join(' | '),
+  ]),
+  chord: drill([0, 7], 60, 'Drill: broken chord', [
+    x4('0s 2s 4s 2s 0dh'), // C E G E, hold C
+    ['0s 2s 4s 7s 7dh', '7s 4s 2s 0s 0dh', '0s 2s 4s 7s 7dh', '7s 4s 2s 0s 0dh'].join(' | '), // up to the octave and back
+  ]),
+  chords: {
+    ...drill([-1, 7], 60, 'Drill: arpeggios through the chords', [
+      ['0s 2s 4s 2s 0dh', '0s 3s 5s 3s 0dh', '-1s 1s 4s 1s -1dh', '0s 2s 4s 2s 0dh'].join(' | '), // C, F, G, C
+      ['0s 2s 4s 7s 4dh', '0s 3s 5s 7s 5dh', '-1s 1s 4s 6s 4dh', '0s 2s 4s 7s 0dh'].join(' | '),
+    ]),
+    // The usual chord fingerings, which the automatic fingering doesn't find on its own.
+    fingers: {
+      right: ['1 3 5 3 1  1 3 5 3 1  1 2 5 2 1  1 3 5 3 1', '1 2 3 5 3  1 2 3 5 3  1 2 3 5 3  1 2 3 5 1'],
+      left: ['5 3 1 3 5  5 2 1 2 5  5 3 1 3 5  5 3 1 3 5', '5 4 2 1 2  5 3 2 1 2  5 4 2 1 2  5 4 2 1 5'],
+    },
+  },
+};
+
+// New skills, learned back in C, between the keys. The sixteenth levels take turns:
+// a couple of drills, then sight reading with what they drilled.
 const SIXTEENTHS = [
+  DRILLS.five,
+  DRILLS.upBack,
   lv([0, 4], 2, ['quarters', 'sixteenths'], 60, 'Sixteenth notes', 'sixteenth'),
+  DRILLS.shift,
+  DRILLS.ladder,
+  DRILLS.long,
   lv([0, 7], 2, ['quarters', 'halves', 'eighths', 'sixteenths'], 65, 'Sixteenth runs'),
+  DRILLS.chord,
+  DRILLS.chords,
   lv([-3, 7], 3, [...ALL, 'sixteenths'], 70, 'Runs and rhythms'),
 ];
 const TRIPLETS = [
@@ -215,8 +268,10 @@ const OLD_UNITS = [
   ['Syncopation', 3], ['E minor', 5], ['D minor', 5], ['Triplets', 3], ['A major', 5], ['E♭ major', 5], ['Scales', 2],
   ['B minor', 5], ['G minor', 5], ['E major', 5], ['A♭ major', 5], ['F♯ minor', 5], ['C minor', 5],
 ];
+// The layouts below (V3 to V5) are from before the drill levels; migrateLevelV6 adds them.
+const V5_STAGES = STAGES.filter((st) => !st.drill);
 // V3 numbers count the levels without the tune levels (added later; see migrateLevelV4).
-const V3_STAGES = STAGES.filter((st) => !st.tune);
+const V3_STAGES = V5_STAGES.filter((st) => !st.tune);
 const V3_C = C_UNITS.filter((st) => !st.tune).length;
 const OLD_LESSONS = V3_C + OLD_UNITS.reduce((a, [, c]) => a + c, 0);
 export function migrateLevelV3(n) {
@@ -248,7 +303,7 @@ export function migrateLevelV4(n) {
 // (after the octave and after the rhythms). Each listed as unit|title, or tune|key.
 function V4_LAYOUT() {
   const ids = [];
-  for (const st of STAGES) {
+  for (const st of V5_STAGES) {
     if (st.tune) continue;
     // (The mastery levels after these are numbered on from the end.)
     if (st.title === 'Octave with leaps' || st.title === 'All the rhythms') { ids.push({ id: `${st.unit}|${st.title}` }, { tune: 'C' }); continue; }
@@ -259,18 +314,26 @@ function V4_LAYOUT() {
 }
 // Tune levels moved to a set at the end of each key. Level n from the V4 layout moves to
 // where that same level is now; an old tune level moves to the first of its key's tunes.
-const NOW_INDEX = new Map(STAGES.map((st, i) => [st.tune ? `tune|${st.key}` : `${st.unit}|${st.title}`, i + 1]).reverse());
+const V5_INDEX = new Map(V5_STAGES.map((st, i) => [st.tune ? `tune|${st.key}` : `${st.unit}|${st.title}`, i + 1]).reverse());
 export function migrateLevelV5(n) {
   const old = V4_LAYOUT();
-  if (n > old.length) return Math.min(MAX_LEVEL, n - old.length + STAGES.length);
+  if (n > old.length) return n - old.length + V5_STAGES.length;
   const st = old[n - 1];
-  return NOW_INDEX.get(st.tune ? `tune|${st.tune}` : st.id) ?? n;
+  return V5_INDEX.get(st.tune ? `tune|${st.tune}` : st.id) ?? n;
+}
+// Drill levels were slotted into the sixteenth-note unit. Level n from before them moves
+// to where that same level is now; the drills start with no stars.
+const V5_TO_V6 = STAGES.map((st, i) => (st.drill ? 0 : i + 1)).filter(Boolean);
+export function migrateLevelV6(n) {
+  if (n <= V5_TO_V6.length) return V5_TO_V6[n - 1];
+  return Math.min(MAX_LEVEL, n + (STAGES.length - V5_TO_V6.length));
 }
 export const isTuneLevel = (n) => n <= STAGES.length && !!STAGES[n - 1].tune;
-// The nearest level before n that isn't a tune level (tune levels don't block the way on).
+export const isDrillLevel = (n) => n <= STAGES.length && !!STAGES[n - 1].drill;
+// The nearest level before n that isn't a tune or a drill (those don't block the way on).
 export function prevCoreLevel(n) {
   let k = n - 1;
-  while (k >= 1 && isTuneLevel(k)) k--;
+  while (k >= 1 && (isTuneLevel(k) || isDrillLevel(k))) k--;
   return k;
 }
 
@@ -295,6 +358,7 @@ const TIPS = {
   scale: 'Scale runs: long lines of steps, up and down the key. Use the fingering to keep going without running out of fingers: the thumb tucks under on the way up and a finger crosses over on the way down.',
   arpeggio: 'Arpeggios: the notes of a chord played one at a time, like 1-3-5 of the key. Your hand stretches over every other key, so read the shape: line-line-line or space-space-space on the staff.',
   tune: 'This level plays real tunes instead of lines made up note by note: phrases that ask and answer, and bars that come back. Look for the patterns. The second line often starts like the first, so once you\'ve read it, you know what\'s coming.',
+  drill: 'A finger drill, not sight reading: the same notes every round, over and over. Learn the pattern, then let your eyes rest on the music and let your fingers run. Keep the four sixteenths even, like "1 e + a", and land right on the long note. If your hand slips off position, glance down at the held note to reset, then look back up.',
   sync: 'Syncopation: a note that starts on the "+" and holds across the beat. Keep counting "1 + 2 +" and feel where the beat is, even when you don\'t play on it.',
 };
 
@@ -354,6 +418,7 @@ function whatsNew(n, st, tonicStep) {
   const seen = { keys: new Set(), rhythms: new Set(), leap: 0, bpm: 0, lo: 0, hi: 0 };
   for (let k = 1; k < n; k++) {
     const p = stageFor(k);
+    if (p.drill) continue; // drills are optional, so they don't count as learned
     seen.keys.add(p.key);
     p.rhythm.forEach((r) => seen.rhythms.add(r));
     seen.leap = Math.max(seen.leap, p.leap);
@@ -396,6 +461,7 @@ function whatsNew(n, st, tonicStep) {
     else if (st.range[1] - st.range[0] > was.range[1] - was.range[0]) news.push(`Now across ${st.range[1] - st.range[0] + 1} notes`);
   }
   if (st.tune) return 'Real tunes, with the notes and rhythms you know';
+  if (st.drill) return 'Finger drill: the same sixteenth-note pattern every round';
   if (st.style === 'scale') news.unshift('Scale runs: long lines of steps');
   if (st.style === 'arpeggio') news.unshift('Arpeggios: the notes of each chord, one at a time');
   if (!news.length) news.push('Putting it together');
@@ -442,6 +508,8 @@ export function levelFor(path, n) {
     unit: st.unit,
     style: st.style || null, // 'scale' or 'arpeggio': the kind of melody
     tune: !!st.tune, // lines come from the seed tunes
+    drill: st.drill || null, // a finger drill: these written-out lines, looped
+    drillFingers: st.fingers?.[path] ?? null, // the drill's fingering, one string per line
     desc: whatsNew(n, st, tonicStep),
     tip: st.tip === 'key' ? keyTip(st.key) : st.tip ? TIPS[st.tip] : null,
     // A five-note range is played in one fixed position: thumb (right) or pinky (left) on the lowest note.

@@ -7,7 +7,7 @@
 // and bar 2 often repeats bar 1's rhythm so the tune has a recognizable shape.
 
 import { makeNote } from './notes.js?v=dev';
-import { seededComposer } from './tunes.js?v=dev';
+import { seededComposer, drillComposer } from './tunes.js?v=dev';
 
 // Chords as scale degrees (0 = tonic). Major keys use the upper-case-I set, minor keys
 // (natural minor, so no accidentals) the lower-case-i set.
@@ -64,6 +64,7 @@ function parseRhythm(pattern) {
 // Tune levels take their lines from the seed tunes (tunes.js); every other level uses
 // the rules below.
 export function lineComposer(level, bars = Infinity) {
+  if (level.drill) return drillComposer(level);
   return level.tune ? seededComposer(level, bars, ruleComposer) : ruleComposer(level, bars);
 }
 

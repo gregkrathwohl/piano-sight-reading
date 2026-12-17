@@ -2,7 +2,7 @@ import { initMIDI, midiName, CLICK_KEY, chosenClick, CLICK_SOUNDS, sendNote, pia
 import { $, show, starText, buildKeyboard, flashKey } from './ui.js?v=dev';
 import * as S from './staff.js?v=dev';
 import { noteLabel, randomNote, fingerFor, LETTERS, parseNote } from './notes.js?v=dev';
-import { levelFor, MAX_LEVEL, migrateLevelV3, migrateLevelV4, migrateLevelV5, isTuneLevel, prevCoreLevel } from './curriculum.js?v=dev';
+import { levelFor, MAX_LEVEL, migrateLevelV3, migrateLevelV4, migrateLevelV5, migrateLevelV6, isTuneLevel, isDrillLevel, prevCoreLevel } from './curriculum.js?v=dev';
 import { startCheck, stopCheck, checkNote, checkRunning } from './check.js?v=dev';
 import { INSTRUMENTS, instrumentSetup, fingeringSVG } from './instruments.js?v=dev';
 import { startMic, stopMic, micRunning, heardPitch, takeRecording } from './pitch.js?v=dev';
@@ -161,6 +161,19 @@ if (!progress.levelsV5) {
   }
   for (const h of progress.history) if (h.n) h.n = migrateLevelV5(h.n);
   progress.levelsV5 = true;
+  localStorage.setItem(STORE_KEY, JSON.stringify(progress));
+}
+// Finger drills were slotted into the sixteenth-note unit: stars move to their level's new
+// number, and the drills start unplayed (they're optional, so nothing after them locks).
+if (!progress.levelsV6) {
+  const move = (book) => Object.fromEntries(Object.entries(book || {}).map(([k, v]) => [migrateLevelV6(+k), v]));
+  for (const path of ['right', 'left']) {
+    progress.paths[path] = move(progress.paths[path]);
+    progress.tests[path] = move(progress.tests[path]);
+    if (progress.read.pick?.[path]) progress.read.pick[path] = migrateLevelV6(progress.read.pick[path]);
+  }
+  for (const h of progress.history) if (h.n) h.n = migrateLevelV6(h.n);
+  progress.levelsV6 = true;
   localStorage.setItem(STORE_KEY, JSON.stringify(progress));
 }
 progress.fingers ??= true;
@@ -870,7 +883,8 @@ function renderSyllabus() {
       unitName = lv.unit;
       html += `<h3 class="unitHead">${unitName}</h3><div class="unit">`;
     }
-    const cls = n === top ? 'here' : n < top ? 'done' : 'locked';
+    // A drill behind your level that you haven't passed yet shows as still to do.
+    const cls = n === top ? 'here' : n < top ? (isDrillLevel(n) && !passed(path, n) ? 'done todo' : 'done') : 'locked';
     html +=
       `<button class="lvRow ${cls}" data-n="${n}"${n === top ? ' id="sylHere"' : ''}>` +
       `<span class="bubble">${n > top ? '🔒' : n}</span>` +

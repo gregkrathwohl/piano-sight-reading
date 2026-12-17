@@ -37,6 +37,45 @@ export function parseTune(tune) {
     return { d: Number(m[1]), dur: LEN[m[2]] };
   }));
 }
+// 4 bars of [{ d, dur }] -> events for a line. Eighth pairs on the beat, and each beat of
+// sixteenths or triplets, share a beam.
+function barsToEvents(level, bars4, beamBase) {
+  const events = [];
+  let beam = 0;
+  bars4.forEach((bar, b) => {
+    const timed = withTimes(bar);
+    for (let i = 0; i < timed.length; i++) {
+      const n = timed[i];
+      let id = 0;
+      const onBeat = near(n.t % 1, 0);
+      if (n.d !== null && onBeat && near(n.dur, 0.5) && timed[i + 1] && near(timed[i + 1].dur, 0.5) && timed[i + 1].d !== null) id = ++beam;
+      else if (onBeat && (near(n.dur, 0.25) || near(n.dur, 1 / 3))) id = ++beam;
+      const size = id ? (near(n.dur, 0.25) ? 4 : near(n.dur, 1 / 3) ? 3 : 2) : 1;
+      for (let k = 0; k < size; k++) {
+        const m = timed[i + k];
+        const step = m.d === null ? null : level.tonicStep + m.d;
+        events.push({ t: b * 4 + m.t, dur: m.dur, note: step === null ? null : makeNote(step, level.keyAcc[mod7(step)]), beam: id ? beamBase + id : 0 });
+      }
+      i += size - 1;
+    }
+  });
+  return events;
+}
+
+// A finger drill (level.drill: lines in the notation above) plays its lines in order,
+// over and over, exactly as written.
+export function drillComposer(level) {
+  const lines = level.drill.map(parseTune);
+  let i = 0;
+  let beamBase = 0;
+  function nextLine() {
+    const events = barsToEvents(level, lines[i++ % lines.length], beamBase);
+    beamBase += 100;
+    return events;
+  }
+  nextLine.info = { seed: 'drill', notes: [] };
+  return nextLine;
+}
 const PARSED = SEEDS.map((s) => ({ ...s, bars: parseTune(s.tune) }));
 
 // What rhythms the level has taught.
@@ -391,30 +430,6 @@ export function seededComposer(level, bars = Infinity, fallbackComposer) {
     return null;
   }
 
-  function toEvents(bars4) {
-    const events = [];
-    let beam = 0;
-    bars4.forEach((bar, b) => {
-      const timed = withTimes(bar);
-      for (let i = 0; i < timed.length; i++) {
-        const n = timed[i];
-        let id = 0;
-        const onBeat = near(n.t % 1, 0);
-        if (n.d !== null && onBeat && near(n.dur, 0.5) && timed[i + 1] && near(timed[i + 1].dur, 0.5) && timed[i + 1].d !== null) id = ++beam;
-        else if (onBeat && (near(n.dur, 0.25) || near(n.dur, 1 / 3))) id = ++beam;
-        const size = id ? (near(n.dur, 0.25) ? 4 : near(n.dur, 1 / 3) ? 3 : 2) : 1;
-        for (let k = 0; k < size; k++) {
-          const m = timed[i + k];
-          const step = m.d === null ? null : level.tonicStep + m.d;
-          events.push({ t: b * 4 + m.t, dur: m.dur, note: step === null ? null : makeNote(step, level.keyAcc[mod7(step)]), beam: id ? beamBase + id : 0 });
-        }
-        i += size - 1;
-      }
-    });
-    beamBase += 100;
-    return events;
-  }
-
   function nextLine() {
     if (!pending.length) {
       const res = compose();
@@ -430,7 +445,9 @@ export function seededComposer(level, bars = Infinity, fallbackComposer) {
       const last = pitches(res.tune);
       lastDeg = last[last.length - 1];
     }
-    return toEvents(pending.shift());
+    const events = barsToEvents(level, pending.shift(), beamBase);
+    beamBase += 100;
+    return events;
   }
   nextLine.info = info;
   return nextLine;
