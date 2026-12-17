@@ -9,54 +9,21 @@ import { startMic, stopMic, micRunning, heardPitch, takeRecording } from './pitc
 import { startReadAhead, stopReadAhead, quitReadAhead, readAheadNote, readAheadRelease, readAheadRunning, playReplay, stopReplay, onReplayStop, replayPlaying } from './readahead.js?v=dev';
 
 // ---------- Modes and levels ----------
-// Hand-position advice shown above the staff, plus five-finger positions for finger numbers.
-const RH_C = { base: 'C4', side: 'right' };
-const LH_C = { base: 'C3', side: 'left' };
-const TIPS = {
-  rhC: 'Right hand C position: thumb on middle C, one finger per key. C=1, D=2, E=3, F=4, G=5. Your hand never has to move.',
-  lhC: 'Left hand C position: pinky on the C below middle C, one finger per key. C=5, D=4, E=3, F=2, G=1.',
-  octave: 'More notes than fingers. Start in C position (thumb on middle C). For A, B and high C, slide your hand up, then come back. Keep your eyes on the music, not your hand.',
-  lhWide: 'Left hand: start in C position (pinky on C3). Slide down for F, G, A, B below it, and up toward middle C.',
-  staff: 'Read the distance, not each name: a step goes to the next key, a skip jumps over one. Let your hand move with the line.',
-  both: 'Right hand plays the treble staff, left hand plays the bass staff. Middle C belongs to the right hand here.',
-  ledger: 'Count ledger lines from the staff: the first line below the treble staff is middle C; the first above is A5.',
-  acc: 'A sharp (♯) is the key just to the right, usually black. A flat (♭) is the key just to the left.',
-  move: 'More notes than fingers. The small numbers show one good fingering: watch for the thumb tucking under or a finger crossing over, which is how your hand moves without looking.',
-};
-
-const PIANO_NOTE_LEVELS = [
-      { title: 'Middle C position', desc: 'Right hand, C to G', clef: 'treble', lo: 'C4', hi: 'G4', hand: RH_C, tip: TIPS.rhC },
-      { title: 'Treble octave', desc: 'Middle C up to C5', clef: 'treble', lo: 'C4', hi: 'C5', tip: TIPS.octave },
-      { title: 'Whole treble staff', desc: 'Middle C up to G5', clef: 'treble', lo: 'C4', hi: 'G5', tip: TIPS.staff },
-      { title: 'Bass C position', desc: 'Left hand, C3 to G3', clef: 'bass', lo: 'C3', hi: 'G3', hand: LH_C, tip: TIPS.lhC },
-      { title: 'Whole bass staff', desc: 'F2 up to middle C', clef: 'bass', lo: 'F2', hi: 'C4', tip: TIPS.lhWide },
-      { title: 'Both clefs', desc: 'Jump between hands', clef: 'grand', lo: 'F2', hi: 'G5', tip: TIPS.both },
-      { title: 'Ledger lines', desc: 'C2 to C6', clef: 'grand', lo: 'C2', hi: 'C6', tip: TIPS.ledger },
-      { title: 'Sharps and flats', desc: 'Both clefs with accidentals', clef: 'grand', lo: 'F2', hi: 'G5', acc: true, tip: TIPS.acc },
-];
 
 // The instrument you're playing. Recorder and guitar are heard through the microphone and
 // have their own note-by-note lessons; the piano can use MIDI or the microphone.
 const instSetup = () => instrumentSetup(progress.instrument, progress.recorder);
 const usesMic = () => progress.instrument !== 'piano' || progress.pianoInput === 'mic';
 
+// Piano plays read ahead: music in time with the click, always 16 bars. Recorder and
+// guitar have note-by-note lessons for now: one note at a time, waiting until you play it.
 const MODES = {
   notes: {
-    name: 'Note by note',
-    get help() {
-      return instSetup() ? 'Play the note you see. The picture shows how to finger it.' : 'One note at a time. Play it, and the next one appears.';
-    },
-    get levels() { return instSetup()?.levels ?? PIANO_NOTE_LEVELS; },
-    // Recorder and guitar lessons always have an end, so you know when you'll be graded.
-    get lengths() { return instSetup() ? [20, 50] : [20, 50, Infinity]; },
-    lengthLabel: (n) => `${n} notes`,
+    help: 'Play the note you see. The picture shows how to finger it.',
+    get levels() { return instSetup()?.levels ?? []; },
+    length: 20, // notes
   },
-  read: {
-    name: 'Read ahead',
-    help: 'Play the melody in time with the click as the cursor moves along. Each level adds one new thing.',
-    lengths: [8, 16, Infinity],
-    lengthLabel: (n) => `${n} bars`,
-  },
+  read: { length: 16 }, // bars
 };
 
 // Speed scales each level's own tempo, like a difficulty setting.
@@ -70,13 +37,11 @@ const SPEEDS = {
 // ---------- Saved progress ----------
 const STORE_KEY = 'sightReading.progress';
 const progress = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
-progress.mode ??= 'read';
 progress.instrument ??= 'piano';
 progress.recorder ??= 'soprano'; // or 'alto'
 progress.pianoInput ??= 'midi'; // or 'mic'
 progress.instStars ??= {}; // note-by-note stars for other instruments, by instrument then level
 progress.stars ??= {}; // note-by-note stars, by level index
-progress.length ??= 20;
 progress.read ??= { stars: {}, length: 8, bpm: 60 };
 progress.read.click ??= 'tablet';
 progress.read.layout ??= 'page';
@@ -196,12 +161,7 @@ progress.fingers ??= true;
 const saveProgress = () => localStorage.setItem(STORE_KEY, JSON.stringify(progress));
 
 const modeState = (mode) =>
-  mode === 'notes'
-    ? (instSetup()
-      ? { stars: (progress.instStars[instSetup().key] ??= {}), get length() { return progress.instLength ?? 20; }, set length(v) { progress.instLength = v; } }
-      : { stars: progress.stars, get length() { return progress.length; }, set length(v) { progress.length = v; } })
-    : progress.read;
-const lengthValue = (v) => (v === 'endless' ? Infinity : v);
+  mode === 'notes' ? { stars: (progress.instStars[instSetup()?.key] ??= {}) } : progress.read;
 const starsFor = (mode, i) => modeState(mode).stars[i] || 0;
 const unlocked = (mode, i) => i === 0 || starsFor(mode, i - 1) >= 1;
 // Read-ahead paths: levels are numbered from 1.
@@ -520,9 +480,7 @@ function startLevel(mode, index, skipIntro = false, test = false, warmup = false
       saveProgress();
     }
   }
-  let length = lengthValue(modeState(mode).length);
-  if (test && length === Infinity) length = 8; // a test has an end
-  if (warmup) length = 16;
+  const length = MODES[mode].length;
   game = { mode, index, level, length, test, warmup, speedX: speedX() };
   $('levelName').textContent = mode === 'read'
     ? `${test ? '🏆 Test · ' : warmup ? '🔥 Warm-up · ' : ''}${level.path === 'left' ? 'Bass' : 'Treble'} · Level ${index} · ${level.title}`
@@ -818,26 +776,21 @@ function renderMenu() {
   $('recorderKinds').classList.toggle('hidden', progress.instrument !== 'recorder');
   picker('pianoInputs', ['midi', 'mic'], progress.pianoInput, (k) => (k === 'mic' ? '🎤 Microphone' : '🎹 MIDI cable'), (k) => { progress.pianoInput = k; });
   $('pianoInputRow').classList.toggle('hidden', !!setup);
-  $('modes').classList.toggle('hidden', !!setup);
   $('fingersLabel').textContent = setup ? 'Fingering pictures' : 'Finger numbers';
   const chip = $('midiChip');
   if (setup) { chip.textContent = `🎤 ${setup.label}`; chip.classList.add('on'); }
   else if (chip.dataset.midi) { chip.textContent = chip.dataset.midi; chip.classList.toggle('on', chip.textContent.startsWith('🎹')); }
-  // Recorder and guitar only have note-by-note lessons for now.
-  const mode = setup ? 'notes' : progress.mode;
+  // Recorder and guitar only have note-by-note lessons for now; piano is always read ahead.
+  const mode = setup ? 'notes' : 'read';
   const m = MODES[mode];
-  const st = modeState(mode);
   const read = mode === 'read';
 
-  picker('modes', ['read', 'notes'], mode, (k) => MODES[k].name, (k) => { progress.mode = k; });
   $('readMenu').classList.toggle('hidden', !read);
   if (!read) $('progressCard').classList.add('hidden');
   $('notesMenu').classList.toggle('hidden', read);
-  for (const id of ['speedRow', 'clickRow', 'pianoSoundRow', 'layoutRow', 'dotsRow', 'guideRow', 'hearKeyRow', 'clickVolRow']) $(id).classList.toggle('hidden', !read);
+  for (const id of ['speedCard', 'clickRow', 'pianoSoundRow', 'layoutRow', 'dotsRow', 'guideRow', 'hearKeyRow', 'clickVolRow']) $(id).classList.toggle('hidden', !read);
   $('reportRow').classList.toggle('hidden', !read && !usesMic());
 
-  picker('lengths', m.lengths, lengthValue(st.length), (n) => (n === Infinity ? 'Endless' : m.lengthLabel(n)),
-    (n) => { st.length = n === Infinity ? 'endless' : n; });
   picker('fingers', [true, false], progress.fingers, (on) => (on ? 'On' : 'Off'), (on) => { progress.fingers = on; });
   if (read || usesMic()) {
     const reporting = !!localStorage.getItem(REPORT_KEY);

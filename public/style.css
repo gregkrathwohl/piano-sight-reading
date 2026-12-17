@@ -49,7 +49,6 @@ button.ghost { background: none; border: none; padding: 12px 16px; color: var(--
 .seg { display: flex; flex-wrap: wrap; gap: 8px; }
 .seg button.on, .clefTabs button.on { background: var(--blue-tint); border-color: var(--blue-line); color: var(--blue-edge); }
 .seg.small button { padding: 8px 14px; font-size: 15px; border-radius: 12px; }
-#modes button { flex: 1; font-size: 17px; }
 
 .screen { min-height: 100%; display: flex; flex-direction: column; }
 .top { display: flex; align-items: center; gap: 16px; padding: 14px 20px; border-bottom: 2px solid var(--line); }
@@ -99,6 +98,7 @@ button.ghost { background: none; border: none; padding: 12px 16px; color: var(--
 .level .desc { font-size: 14px; color: var(--muted); }
 .level .lvlStars { font-size: 18px; color: var(--gold); letter-spacing: 2px; }
 .level.locked { opacity: .45; }
+.level.locked .lvlStars { color: #c8c8c8; }
 
 /* Game */
 .quit { font-size: 22px; }
