@@ -4,6 +4,9 @@
 //   soprano recorder sounds an octave higher than written, guitar an octave lower,
 //   alto recorder sounds as written.
 
+import { KEYS, keyAccidentals, rhythmPatterns, CADENCES } from './curriculum.js?v=dev';
+import { parseNote, makeNote, LETTERS } from './notes.js?v=dev';
+
 // ---------- Recorder ----------
 // Baroque (English) fingering. Holes: thumb (back), then 1 2 3 (left hand), 4 5 6 7 (right hand).
 // x = covered, o = open, h = half (thumb pinched, or half of a double hole).
@@ -99,6 +102,109 @@ const RECORDER_LESSONS = [
     tip: 'Every note so far. Keep the air steady and let your fingers do the work.',
   },
 ];
+
+// The recorder's level path: each lesson above is a wait-for-you level (one note at a time,
+// no clock), and after each group of new notes come play-in-time levels: 16 bars of music
+// with the click, using only the notes learned so far. Written in soprano shapes, like the
+// lessons; the alto plays the same fingers, so its keys come out a fifth lower.
+// after: the lesson (index) it follows. lo, hi: the range, as shapes. leap: biggest jump in steps.
+const play = (after, lo, hi, key, rhythm, bpm, leap, title, tip = null) => ({ after, lo, hi, key, rhythm, bpm, leap, title, tip });
+const Q = ['quarters'];
+const QH = ['quarters', 'halves'];
+const QHR = ['quarters', 'halves', 'rests'];
+const QE = ['quarters', 'eighths'];
+const BASIC = ['quarters', 'halves', 'eighths', 'rests'];
+const RECORDER_PLAY = [
+  play(1, 'G4', 'B4', 'G', Q, 60, 2, (n) => `Play in time: ${n('B4')}, ${n('A4')}, ${n('G4')}`,
+    'Now the music keeps moving with the click. Play each note as the cursor reaches it. If you miss one, let it go and catch the next. Start each note with a soft "doo".'),
+  play(1, 'G4', 'B4', 'G', QH, 60, 2, (n) => `${n('B4')}, ${n('A4')}, ${n('G4')} with half notes`,
+    'A half note lasts two clicks: keep blowing through the second one.'),
+  play(3, 'G4', 'D5', 'G', Q, 60, 2, (n) => `Five notes: ${n('G4')} to ${n('D5')}`),
+  play(3, 'G4', 'D5', 'G', QH, 65, 3, (n) => `${n('G4')} to ${n('D5')} with half notes`),
+  play(3, 'G4', 'D5', 'G', QHR, 65, 3, (n) => `${n('G4')} to ${n('D5')} with rests`,
+    'A rest is a beat of silence: stop the air, keep your fingers ready, and count it.'),
+  play(4, 'D4', 'D5', 'G', QH, 65, 3, (n) => `Low ${n('D4')} and ${n('E4')}`,
+    'The right hand joins. Low notes need slow, gentle air.'),
+  play(6, 'D4', 'D5', 'G', QH, 65, 3, (n) => `${n('G4')} major, ${n('D4')} to ${n('D5')}`),
+  play(6, 'G4', 'D5', 'G', QE, 65, 2, () => 'Eighth notes',
+    'Two eighth notes share one click. Tongue each one: "doo-doo".'),
+  play(8, 'C4', 'D5', 'C', QH, 65, 3, (n) => `${n('C4')} major`),
+  play(8, 'C4', 'D5', 'C', BASIC, 70, 3, (n) => `${n('C4')} major with eighths and rests`),
+  play(10, 'G4', 'G5', 'G', QH, 70, 3, (n) => `Up to high ${n('G5')}`,
+    'Pinch the thumb for the high notes, and roll it back to cover for the low ones.'),
+  play(10, 'D4', 'A5', 'G', BASIC, 70, 3, (n) => `${n('G4')} major, the whole range`),
+  play(12, 'F4', 'F5', 'F', QH, 70, 3, (n) => `${n('F4')} major`),
+  play(12, 'D4', 'D5', 'D', QH, 70, 3, (n) => `${n('D4')} major`),
+  play(13, 'D4', 'G5', 'G', BASIC, 75, 3, () => 'Review: everything so far'),
+];
+// Section headings on the level list, by the lesson that starts them.
+const RECORDER_UNITS = { 0: 'First notes', 2: 'Five notes', 4: 'Low notes', 7: 'Low C', 9: 'High notes', 11: 'More sharps and flats', 13: 'Every note' };
+// The same fingers on an alto: a fifth lower.
+const ALTO_KEY = { G: 'C', C: 'F', F: 'Bb', D: 'G' };
+const RHYTHM_WORDS = { quarters: 'quarter notes', halves: 'half notes', rests: 'rests', eighths: 'eighth notes' };
+
+function recorderCourse(kind) {
+  const n = (shape) => pretty(nameOf(shape, kind));
+  const known = new Set(); // midi of every note learned so far
+  const out = [];
+  let unit = '';
+  recorderLevels(kind).forEach((lesson, i) => {
+    unit = RECORDER_UNITS[i] ?? unit;
+    lesson.notes.forEach((m) => known.add(parseNote(m).midi));
+    out.push({ ...lesson, wait: true, unit });
+    for (const p of RECORDER_PLAY.filter((q) => q.after === i)) out.push(playLevel(p, kind, known, unit, n));
+  });
+  const path = `recorder-${kind}`;
+  return out.map((lv, k) => ({ ...lv, n: k + 1, path }));
+}
+
+// A play-in-time level, in the shape curriculum.js's levelFor gives the piano.
+function playLevel(p, kind, known, unit, n) {
+  const key = kind === 'alto' ? ALTO_KEY[p.key] : p.key;
+  const k = KEYS[key];
+  const keyAcc = keyAccidentals(key);
+  const lo = parseNote(nameOf(p.lo, kind)).step;
+  const hi = parseNote(nameOf(p.hi, kind)).step;
+  // The tonic in the octave nearest the middle of the range.
+  const t = LETTERS.indexOf(k.tonic);
+  const mid = (lo + hi) / 2;
+  const tonicStep = Math.round((mid - t) / 7) * 7 + t;
+  const noteAt = (step) => makeNote(step, keyAcc[((step % 7) + 7) % 7]);
+  const skip = [];
+  const names = [];
+  for (let st = lo; st <= hi; st++) {
+    const note = noteAt(st);
+    if (known.has(note.midi)) names.push(note);
+    else skip.push(st - tonicStep);
+  }
+  const label = (note) => LETTERS[note.letter] + (note.acc === 1 ? '♯' : note.acc === -1 ? '♭' : '');
+  const uniq = [...new Set(names.map(label))];
+  return {
+    clef: 'treble',
+    key,
+    keyName: k.name,
+    minor: false,
+    keyAcc,
+    tonicStep,
+    lo,
+    hi,
+    leap: p.leap,
+    skip,
+    patterns: rhythmPatterns(p.rhythm),
+    busy: null,
+    cadences: p.rhythm.includes('halves') ? CADENCES.halves : CADENCES.quarters,
+    bpm: p.bpm,
+    title: p.title(n),
+    unit,
+    style: null,
+    tune: false,
+    drill: null,
+    drillFingers: null,
+    desc: `${uniq.length > 6 ? `${uniq.length} notes` : uniq.join(', ')} · ${p.rhythm.map((r) => RHYTHM_WORDS[r]).join(', ')}`,
+    tip: p.tip,
+    fixedHand: null,
+  };
+}
 
 // ---------- Guitar ----------
 // First position: [string (1 = high E), fret]. Fret n is played with finger n.
@@ -198,6 +304,7 @@ export function instrumentSetup(inst, recorderKind = 'soprano') {
       key: `recorder-${recorderKind}`,
       label: alto ? 'Alto recorder' : 'Soprano recorder',
       levels: recorderLevels(recorderKind),
+      course: recorderCourse(recorderKind), // the level path: lessons and play-in-time levels
       transpose: alto ? 0 : 12,
       lowest: alto ? 65 : 72, // F4 / C5 (sounding)
     };

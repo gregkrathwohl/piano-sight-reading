@@ -470,7 +470,7 @@ function whatsNew(n, st, tonicStep) {
 
 // The bar rhythms a level picks from. Rests are good counting practice but get tiring,
 // so a bar has a rest only about one time in five.
-function rhythmPatterns(sets) {
+export function rhythmPatterns(sets) {
   const rests = sets.includes('rests') ? RHYTHMS.rests : [];
   const others = sets.filter((r) => r !== 'rests').flatMap((r) => RHYTHMS[r]);
   const copies = rests.length ? Math.max(1, Math.round((4 * rests.length) / others.length)) : 1;

@@ -74,6 +74,10 @@ function ruleComposer(level, bars) {
   const center = (lo + hi) / 2;
   const mode = level.minor ? MINOR : MAJOR;
   const style = level.style; // 'scale', 'arpeggio' or null
+  // Degrees to leave out: notes in the key you haven't learned yet (the recorder learns
+  // D, E, G, A, B, C before F♯, so its G major has a gap). The ends of the range are never skipped.
+  const skip = new Set(level.skip || []);
+  const ok = (d) => !skip.has(d);
   const toNote = (deg) => {
     const step = level.tonicStep + deg;
     return makeNote(step, level.keyAcc[mod7(step)]);
@@ -114,6 +118,7 @@ function ruleComposer(level, bars) {
   function choose(chord, strong, maxLeap) {
     const opts = [];
     for (let d = lo; d <= hi; d++) {
+      if (!ok(d)) continue;
       const move = prev === null ? 0 : d - prev;
       if (Math.abs(move) > maxLeap) continue;
       const isChord = chord.includes(mod7(d));
@@ -158,14 +163,15 @@ function ruleComposer(level, bars) {
       if (isLast && lastTarget !== null) {
         // Land on the target; if it's out of reach, step to it next time instead.
         const targets = [];
-        for (let d = lo; d <= hi; d++) if (lastTarget.includes(mod7(d))) targets.push(d);
+        for (let d = lo; d <= hi; d++) if (ok(d) && lastTarget.includes(mod7(d))) targets.push(d);
         targets.sort((a, b) => Math.abs(a - (prev ?? center)) - Math.abs(b - (prev ?? center)));
         return play(targets[0] ?? choose(chord, true, level.leap));
       }
       if (e.run > 0) {
         // A run: keep stepping the same way, turning around at the edge of the range.
         let next = prev + runDir;
-        if (next < lo || next > hi) { runDir = -runDir; next = prev + runDir; }
+        if (!ok(next)) next += runDir;
+        if (next < lo || next > hi) { runDir = -runDir; next = prev + runDir; if (!ok(next)) next += runDir; }
         return play(next);
       }
       if (e.run === 0) {
@@ -186,7 +192,7 @@ function ruleComposer(level, bars) {
     if (shift > 3) shift -= 7;
     const out = degs.map((d) => (d === null ? null : d + shift));
     const real = out.filter((d) => d !== null);
-    if (!real.length || real.some((d) => d < lo || d > hi)) return null;
+    if (!real.length || real.some((d) => d < lo || d > hi || !ok(d))) return null;
     if (prev !== null && Math.abs(real[0] - prev) > level.leap) return null;
     for (const d of real) play(d);
     return out;
@@ -218,13 +224,13 @@ function ruleComposer(level, bars) {
                 ? Math.round(from + ((target - from) * (j + 1)) / (p + 1))
                 : Math.round(target + ((to - target) * (j - p)) / (len - p)));
             }
-            let ok = true;
-            for (let j = 0; j <= len && ok; j++) {
+            let fits = seq.every(ok);
+            for (let j = 0; j <= len && fits; j++) {
               const x = j ? seq[j - 1] : from;
               const y = j < len ? seq[j] : to;
-              if (Math.abs(y - x) > reach(refs[k + j - 1], refs[k + j])) ok = false;
+              if (Math.abs(y - x) > reach(refs[k + j - 1], refs[k + j])) fits = false;
             }
-            if (!ok) continue;
+            if (!fits) continue;
             let cost = Math.random();
             for (let j = 0; j < len; j++) cost += Math.abs(deg(refs[k + j]) - seq[j]) + 0.5;
             if (!best || cost < best.cost) best = { k, seq, cost };

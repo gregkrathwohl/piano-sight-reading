@@ -12,11 +12,13 @@ import { startReadAhead, stopReadAhead, quitReadAhead, readAheadNote, readAheadR
 
 // The instrument you're playing. Recorder and guitar are heard through the microphone and
 // have their own note-by-note lessons; the piano can use MIDI or the microphone.
-const instSetup = () => instrumentSetup(progress.instrument, progress.recorder);
+const setups = {};
+const instSetup = () => (setups[`${progress.instrument}/${progress.recorder}`] ??= instrumentSetup(progress.instrument, progress.recorder));
 const usesMic = () => progress.instrument !== 'piano' || progress.pianoInput === 'mic';
 
-// Piano plays read ahead: music in time with the click, always 16 bars. Recorder and
-// guitar have note-by-note lessons for now: one note at a time, waiting until you play it.
+// A round is read ahead (music in time with the click, always 16 bars) or note by note
+// (one note at a time, waiting until you play it). Piano levels are all read ahead; the
+// recorder's path mixes both; guitar only has note-by-note lessons for now.
 const MODES = {
   notes: {
     help: 'Play the note you see. The picture shows how to finger it.',
@@ -157,6 +159,19 @@ if (!progress.trophies) {
   }
   localStorage.setItem(STORE_KEY, JSON.stringify(progress));
 }
+// The recorder's lessons became levels on its path, between new play-in-time levels:
+// stars move from lesson i to that lesson's place on the path.
+if (!progress.recorderPathV1) {
+  for (const kind of ['soprano', 'alto']) {
+    const key = `recorder-${kind}`;
+    const old = progress.instStars[key] || {};
+    const lessonAt = instrumentSetup('recorder', kind).course.filter((l) => l.wait).map((l) => l.n);
+    progress.paths[key] ??= {};
+    for (const [i, v] of Object.entries(old)) if (lessonAt[i]) progress.paths[key][lessonAt[i]] = v;
+  }
+  progress.recorderPathV1 = true;
+  localStorage.setItem(STORE_KEY, JSON.stringify(progress));
+}
 progress.fingers ??= true;
 const saveProgress = () => localStorage.setItem(STORE_KEY, JSON.stringify(progress));
 
@@ -172,7 +187,21 @@ const passed = (path, n) => pathStars(path, n) >= 1 || testStars(path, n) >= 1;
 // Tune levels are optional: a level opens once the level before it that isn't a tune is passed.
 // Passing a level you reached early (from All levels) doesn't open anything: progress goes
 // through the levels before it, so your level and the Next button always agree.
-const pathUnlocked = (path, n) => n === 1 || prevCoreLevel(n) < 1 || passed(path, prevCoreLevel(n));
+// The level path being played: the piano's treble or bass, or the instrument's own.
+const curPath = () => (instSetup()?.course ? instSetup().key : progress.read.path);
+function course(path) {
+  const own = instSetup()?.key === path ? instSetup().course : null;
+  if (own) return { max: own.length, level: (n) => own[n - 1], prevCore: (n) => n - 1, optional: () => false, todo: () => false };
+  return { max: MAX_LEVEL, level: (n) => levelFor(path, n), prevCore: prevCoreLevel, optional: isTuneLevel, todo: isDrillLevel };
+}
+const pathLabel = (path) => (path === 'left' ? 'Bass' : path === 'right' ? 'Treble' : instSetup()?.label ?? path);
+function ensurePath(path) {
+  for (const book of [progress.paths, progress.tests, progress.trophies]) book[path] ??= {};
+}
+const pathUnlocked = (path, n) => {
+  const prev = course(path).prevCore(n);
+  return n === 1 || prev < 1 || passed(path, prev);
+};
 // Read-ahead stars: both Notes and Rhythm must reach the bar, so the lower one decides.
 // 85+ in both passes the level (1 star), 90+ is 2 stars, 98+ is 3 stars.
 const STAR_BARS = [85, 90, 98];
@@ -191,8 +220,9 @@ function raiseTrophy(path, n, tier) {
 const speedX = () => (SPEEDS[progress.read.speed] || SPEEDS.normal).x;
 const atTempo = (x) => (x ?? 0) >= 1;
 const highestUnlocked = (path) => {
+  const max = course(path).max;
   let n = 1;
-  while (n < MAX_LEVEL && pathUnlocked(path, n + 1)) n++;
+  while (n < max && pathUnlocked(path, n + 1)) n++;
   return n;
 };
 const stepName = (step) => LETTERS[((step % 7) + 7) % 7] + Math.floor(step / 7);
@@ -422,7 +452,7 @@ function startRead() {
     bars: game.length,
     onFinish: finishRead,
     clickMode: progress.read.click,
-    fingers: progress.fingers,
+    fingers: progress.fingers && !instSetup(), // piano finger numbers
     layout: progress.read.layout,
     dots: progress.read.dots,
     guide: progress.read.guide || 'cursor',
@@ -471,26 +501,32 @@ function finishRead(r) {
 // test: play it with no helpers (no finger numbers, no colors or messages), graded at the end.
 // warmup: a 16-bar round of an easier level that saves no stars and doesn't move you on.
 function startLevel(mode, index, skipIntro = false, test = false, warmup = false) {
+  // 'read' starts level `index` (from 1) of the current path; a wait-for-you level on it
+  // plays note by note. 'notes' starts lesson `index` (from 0) of the instrument's lessons.
   let level = MODES[mode].levels?.[index];
-  if (mode === 'read') {
-    const base = levelFor(progress.read.path, index);
-    level = { ...base, bpm: Math.round(base.bpm * (SPEEDS[progress.read.speed] || SPEEDS.normal).x) };
+  const onPath = mode === 'read';
+  if (onPath) {
+    const path = curPath();
+    ensurePath(path);
+    const base = course(path).level(index);
+    if (base.wait) { mode = 'notes'; level = base; }
+    else level = { ...base, bpm: Math.round(base.bpm * (SPEEDS[progress.read.speed] || SPEEDS.normal).x) };
     if (!warmup) {
-      progress.read.pick[base.path] = index;
+      progress.read.pick[path] = index;
       saveProgress();
     }
   }
   const length = MODES[mode].length;
-  game = { mode, index, level, length, test, warmup, speedX: speedX() };
-  $('levelName').textContent = mode === 'read'
-    ? `${test ? '🏆 Test · ' : warmup ? '🔥 Warm-up · ' : ''}${level.path === 'left' ? 'Bass' : 'Treble'} · Level ${index} · ${level.title}`
+  game = { mode, index, level, length, test, warmup, speedX: speedX(), onPath };
+  $('levelName').textContent = onPath
+    ? `${test ? '🏆 Test · ' : warmup ? '🔥 Warm-up · ' : ''}${pathLabel(level.path)} · Level ${index} · ${level.title}`
     : `${index + 1}. ${level.title}`;
   $('feedback').innerHTML = '&nbsp;';
   $('feedback').className = 'feedback';
   if (!skipIntro) {
-    $('introNum').textContent = mode === 'read' ? `${level.path === 'left' ? 'Bass' : 'Treble'} · Level ${index}` : `Level ${index + 1}`;
+    $('introNum').textContent = onPath ? `${pathLabel(level.path)} · Level ${index}` : `Level ${index + 1}`;
     $('introTitle').textContent = test ? `Test: ${level.title}` : warmup ? `Warm-up: ${level.title}` : level.title;
-    $('introNew').textContent = test ? 'No helpers this time' : warmup ? `A few levels back, to get your hands going. Scores here don't change your stars.` : level.desc;
+    $('introNew').textContent = test ? 'No helpers this time' : warmup ? `A few levels back, to get your hands going. Scores here don't change your stars.` : mode === 'notes' && onPath ? `${level.desc} · no clock: take your time` : level.desc;
     const tip = test
       ? 'No finger numbers, no green or red, no hold bars. Just read and play, and keep going if you slip. You\'ll see how you did at the end. ★★★ at Normal speed or faster earns 🥇 gold.'
       : level.tip;
@@ -512,9 +548,9 @@ function beginRound() {
   const kb = mode === 'read' ? { clef: level.clef, lo: stepName(level.lo - 1), hi: stepName(level.hi + 1) } : level;
   const setup = instSetup();
   // Recorder and guitar have no keyboard to tap: the microphone listens instead.
-  if (setup && mode === 'notes') $('keyboard').innerHTML = '';
+  if (setup) $('keyboard').innerHTML = '';
   else buildKeyboard(kb, onKey, onKeyUp);
-  $('keyboard').classList.toggle('hidden', !!setup && mode === 'notes');
+  $('keyboard').classList.toggle('hidden', !!setup);
   if (!setup) $('fingerPic').classList.add('hidden');
   game.mic = usesMic();
   $('micBar').classList.toggle('hidden', !game.mic);
@@ -581,7 +617,7 @@ function showResults({ stars, title, stats }) {
   const shownStars = stars;
   if (game.warmup) return showWarmupResults(title, stats);
   // Practice earns stars; a test earns a medal (saved in finishRead) instead.
-  const st = game.test ? { stars: {} } : game.mode === 'read' ? { stars: progress.paths[game.level.path] } : modeState(game.mode);
+  const st = game.test ? { stars: {} } : game.onPath ? { stars: progress.paths[game.level.path] } : modeState(game.mode);
   // Read ahead: a level passes by filling a 3-star meter. Each round adds its stars and a
   // 0-star round takes one away, so one lucky round doesn't pass it; steady good ones do.
   const roundStars = stars;
@@ -623,7 +659,8 @@ function showResults({ stars, title, stats }) {
     if (up) saveProgress();
   }
   // A newly unlocked level becomes the one the menu offers next.
-  if (game.mode === 'read' && game.index < MAX_LEVEL && pathUnlocked(game.level.path, game.index + 1)) {
+  const max = game.onPath ? course(game.level.path).max : 0;
+  if (game.onPath && game.index < max && pathUnlocked(game.level.path, game.index + 1)) {
     progress.read.pick[game.level.path] = game.index + 1;
     saveProgress();
   }
@@ -631,8 +668,8 @@ function showResults({ stars, title, stats }) {
   $('resultTitle').textContent = title;
   $('resultStats').innerHTML = stats.map(([v, label]) => `<div><b>${v}</b><span>${label}</span></div>`).join('');
   showMeter(meter, note);
-  const canNext = game.mode === 'read'
-    ? game.index < MAX_LEVEL && pathUnlocked(game.level.path, game.index + 1)
+  const canNext = game.onPath
+    ? game.index < max && pathUnlocked(game.level.path, game.index + 1)
     : game.index + 1 < MODES[game.mode].levels.length && unlocked(game.mode, game.index + 1);
   // Not passed (yet): the main button is Try again, and the next level shows greyed out and locked.
   const passed = consistent ? (st.stars[game.index] || 0) >= 1 : stars > 0;
@@ -644,8 +681,8 @@ function showResults({ stars, title, stats }) {
     $('stuckWarm').textContent = `🔥 Warm up on level ${back}`;
     $('stuckWarm').onclick = () => { const real = game.index; startLevel('read', back, false, false, true); game.realLevel = real; };
   }
-  const nextExists = game.mode === 'read' ? game.index < MAX_LEVEL : game.index + 1 < MODES[game.mode].levels.length;
-  const showNext = passed ? canNext : nextExists && game.mode === 'read';
+  const nextExists = game.onPath ? game.index < max : game.index + 1 < MODES[game.mode].levels.length;
+  const showNext = passed ? canNext : nextExists && game.onPath;
   $('next').className = passed ? 'btn green' : 'btn';
   $('next').textContent = passed ? 'Next level' : 'Next level 🔒';
   $('again').className = passed || stuck ? 'btn' : 'btn green';
@@ -712,10 +749,11 @@ function isStuck(path, n) {
   if (rounds.length < STUCK_ROUNDS || rounds.some((h) => Math.min(h.notes, h.rhythm) >= STUCK_SCORE)) return false;
   return !progress.history.some((h) => h.path === path && h.warmup && h.t > rounds[0].t);
 }
-// Three levels back, skipping tune levels.
+// Three levels back, skipping tune levels and wait-for-you levels.
 function warmupTarget(n) {
+  const c = course(curPath());
   let k = Math.max(1, n - 3);
-  while (k > 1 && isTuneLevel(k)) k--;
+  while (k > 1 && (c.optional(k) || c.level(k).wait)) k--;
   return k;
 }
 
@@ -780,8 +818,8 @@ function renderMenu() {
   const chip = $('midiChip');
   if (setup) { chip.textContent = `🎤 ${setup.label}`; chip.classList.add('on'); }
   else if (chip.dataset.midi) { chip.textContent = chip.dataset.midi; chip.classList.toggle('on', chip.textContent.startsWith('🎹')); }
-  // Recorder and guitar only have note-by-note lessons for now; piano is always read ahead.
-  const mode = setup ? 'notes' : 'read';
+  // Piano and recorder play a level path; guitar only has its note-by-note lessons for now.
+  const mode = setup && !setup.course ? 'notes' : 'read';
   const m = MODES[mode];
   const read = mode === 'read';
 
@@ -836,8 +874,10 @@ function renderMenu() {
 
 // Read ahead: treble or bass, the level you're on, and a dropdown to go back to any level.
 function renderPath() {
-  const path = progress.read.path;
-  picker('clefs', ['right', 'left'], path,
+  const path = curPath();
+  ensurePath(path);
+  $('clefs').classList.toggle('hidden', !!instSetup());
+  picker('clefs', ['right', 'left'], progress.read.path,
     (k) => k === 'right'
       ? '<span class="clef">𝄞</span><span><b>Treble</b><small>Right hand</small></span>'
       : '<span class="clef">𝄢</span><span><b>Bass</b><small>Left hand</small></span>',
@@ -845,12 +885,17 @@ function renderPath() {
 
   const top = highestUnlocked(path);
   const n = Math.min(progress.read.pick[path] || top, top);
-  const lv = levelFor(path, n);
+  const lv = course(path).level(n);
   $('lvNum').textContent = `Level ${n}`;
   const tier = trophyOf(path, n);
-  $('lvStars').textContent = MEDALS[tier];
-  $('lvStars').title = tier ? `${MEDAL_NAMES[tier]} trophy` : '';
-  $('lvGoal').textContent = [
+  // A wait-for-you level just passes (✓); play-in-time levels earn trophies.
+  $('lvStars').textContent = lv.wait ? (passed(path, n) ? '✓' : '') : MEDALS[tier];
+  $('lvStars').title = lv.wait ? '' : tier ? `${MEDAL_NAMES[tier]} trophy` : '';
+  $('testBtn').classList.toggle('hidden', !!lv.wait);
+  $('warmBtn').classList.toggle('hidden', !!lv.wait);
+  $('lvGoal').textContent = lv.wait
+    ? `One note at a time, no clock. ${MODES.notes.length - allowedMisses(MODES.notes.length)} of ${MODES.notes.length} right first time passes.`
+    : [
     'Fill 3 ★ to pass and earn 🥉 bronze.',
     `Next: 🥈 silver. Fill 3 ★ again at Normal speed or faster.`,
     'Next: 🥇 gold. Take the test: no helpers, ★★★, Normal speed or faster.',
@@ -879,38 +924,41 @@ function warmupLevel(path, n) {
 // Every level on this path, in sections, each with its trophy.
 // Opens scrolled to where you are. Locked levels can be tried after a warning.
 function renderSyllabus() {
-  const path = progress.read.path;
+  const path = curPath();
+  const c = course(path);
   const top = highestUnlocked(path);
   const trophies = [0, 0, 0, 0];
   let html = '';
   let unitName = null;
-  for (let n = 1; n <= MAX_LEVEL; n++) {
-    const lv = levelFor(path, n);
+  for (let n = 1; n <= c.max; n++) {
+    const lv = c.level(n);
     const tier = trophyOf(path, n);
-    trophies[tier]++;
+    if (!lv.wait) trophies[tier]++;
+    // Wait-for-you levels show a ✓ once passed; play-in-time levels show their trophy.
+    const mark = lv.wait ? (passed(path, n) ? '✓' : '') : MEDALS[tier];
     if (lv.unit !== unitName) {
       if (unitName !== null) html += '</div>';
       unitName = lv.unit;
       html += `<h3 class="unitHead">${unitName}</h3><div class="unit">`;
     }
     // A drill behind your level that you haven't passed yet shows as still to do.
-    const cls = n === top ? 'here' : n < top ? (isDrillLevel(n) && !passed(path, n) ? 'done todo' : 'done') : 'locked';
+    const cls = n === top ? 'here' : n < top ? (c.todo(n) && !passed(path, n) ? 'done todo' : 'done') : 'locked';
     html +=
       `<button class="lvRow ${cls}" data-n="${n}"${n === top ? ' id="sylHere"' : ''}>` +
       `<span class="bubble">${n > top ? '🔒' : n}</span>` +
       `<span class="info"><b>${n > top ? `${n}. ` : ''}${lv.title}</b><small>${lv.desc}</small></span>` +
-      `<span class="marks"><span class="medal" title="${tier ? MEDAL_NAMES[tier] + ' trophy' : ''}">${MEDALS[tier]}</span></span>` +
+      `<span class="marks"><span class="medal${lv.wait ? ' check' : ''}" title="${!lv.wait && tier ? MEDAL_NAMES[tier] + ' trophy' : ''}">${mark}</span></span>` +
       `</button>`;
   }
   html += '</div>';
   $('sylList').innerHTML = html;
-  $('sylTitle').textContent = path === 'left' ? 'Bass levels' : 'Treble levels';
+  $('sylTitle').textContent = `${pathLabel(path)} levels`;
   $('sylTotals').textContent = `🥇 ${trophies[3]}  🥈 ${trophies[2]}  🥉 ${trophies[1]}`;
   for (const row of $('sylList').querySelectorAll('.lvRow')) {
     row.addEventListener('click', () => {
       const n = +row.dataset.n;
       if (n <= top) return startLevel('read', n);
-      $('lockedTitle').textContent = `Level ${n}: ${levelFor(path, n).title}`;
+      $('lockedTitle').textContent = `Level ${n}: ${c.level(n).title}`;
       $('lockedTry').onclick = () => { $('lockedAsk').classList.add('hidden'); startLevel('read', n); };
       $('lockedAsk').classList.remove('hidden');
     });
@@ -999,7 +1047,7 @@ function renderProgress(path) {
         passed = meters[h.n] >= METER;
       }
     }
-    best = Math.max(best, passed ? Math.min(MAX_LEVEL, h.n + 1) : h.n);
+    best = Math.max(best, passed ? Math.min(course(path).max, h.n + 1) : h.n);
     const day = new Date(h.t).toDateString();
     if (days.length && days[days.length - 1].day === day) days[days.length - 1].level = best;
     else days.push({ day, t: h.t, level: best });
@@ -1099,7 +1147,7 @@ function backToResults() {
 $('reviewDone').addEventListener('click', backToResults);
 $('again').addEventListener('click', () => {
   const real = game.realLevel;
-  startLevel(game.mode, game.index, true, game.test, game.warmup);
+  startLevel(game.onPath ? 'read' : game.mode, game.index, true, game.test, game.warmup);
   game.realLevel = real;
 });
 $('introBack').addEventListener('click', renderMenu);
@@ -1121,7 +1169,7 @@ $('checkStart').addEventListener('click', () => {
     postReport({ time: new Date().toISOString(), ...result, userAgent: navigator.userAgent }, (t) => { $('checkSent').textContent = t; });
   });
 });
-$('next').addEventListener('click', () => (game.warmup ? startLevel('read', game.realLevel ?? highestUnlocked(game.level.path)) : startLevel(game.mode, game.index + 1)));
+$('next').addEventListener('click', () => (game.warmup ? startLevel('read', game.realLevel ?? highestUnlocked(game.level.path)) : startLevel(game.onPath ? 'read' : game.mode, game.index + 1)));
 
 // ---------- Piano ----------
 initMIDI(
