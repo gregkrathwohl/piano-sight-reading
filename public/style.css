@@ -297,10 +297,10 @@ button:disabled { opacity: .5; cursor: default; }
 .scaleCard { border: 2px solid var(--line); border-radius: 20px; padding: 16px 18px; }
 .scaleCard h2 { margin: 0; font-size: 28px; font-weight: 900; }
 .scaleCard .sub { margin: 4px 0 8px; }
-.scaleScroll { overflow-x: auto; }
+.scaleScroll { overflow-x: auto; overflow-y: hidden; }
 .scaleBox { position: relative; }
 .scaleStaff svg { display: block; width: 100%; height: auto; }
-.scaleFingers { position: relative; height: 180px; }
+.scaleFingers { position: relative; height: 222px; }
 .sCol { position: absolute; top: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0; background: none; border: 2px solid transparent; border-radius: 14px; color: var(--text); font: inherit; cursor: pointer; }
 .sCol .recMini { width: 70%; max-width: 40px; height: auto; }
 .sCol b { font-size: 17px; font-weight: 900; }
@@ -313,3 +313,7 @@ button:disabled { opacity: .5; cursor: default; }
 .scaleNav .btn:disabled { visibility: hidden; }
 #scales .top .seg { flex-wrap: nowrap; }
 #scaleLevel { height: 100%; width: 0; background: var(--green); transition: width .05s linear; }
+.sNote.dim { color: #b8b8b8; }
+.sCol.dim { opacity: .45; }
+.sCol.dim.on { opacity: 1; }
+.sBracket { font: 800 14px Nunito, sans-serif; fill: var(--blue-edge); }

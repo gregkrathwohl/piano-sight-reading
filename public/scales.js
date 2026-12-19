@@ -28,8 +28,9 @@ let st = null; // { kind, key, notes, xs, x0, W, onBack, heard }
 const accText = (a) => (a === 1 ? '♯' : a === -1 ? '♭' : '');
 const nameOf = (n) => LETTERS[n.letter] + accText(n.acc);
 
-// The scale's notes: from the lowest tonic in range up to the top of the comfortable range,
-// or a full octave if that goes higher (as far as the chart goes).
+// Every note of the key the recorder can play: from its bottom note up to the top of its
+// comfortable range, or a full octave above the lowest tonic if that goes higher (as far as
+// the chart goes). main: the first and last index of that one-octave scale, tonic to tonic.
 function scaleNotes(key, kind) {
   const [lo, comfy, max] = RECORDER_RANGE[kind];
   const acc = keyAccidentals(key);
@@ -38,9 +39,11 @@ function scaleNotes(key, kind) {
   let s = 21 + t; // that letter in octave 3, then up to the first one in range
   while (at(s).midi < lo) s += 7;
   const top = Math.min(max, Math.max(comfy, at(s).midi + 12));
-  const out = [];
-  for (; at(s).midi <= top; s++) out.push(at(s));
-  return out;
+  let b = s;
+  while (at(b - 1).midi >= lo) b--; // the notes of the key below the tonic
+  const notes = [];
+  for (let x = b; at(x).midi <= top; x++) notes.push(at(x));
+  return { notes, main: [s - b, s - b + 7] };
 }
 
 // How to write a note that isn't in the key: a sharp in sharp keys, a flat in flat keys.
@@ -115,14 +118,16 @@ function draw() {
   $('scalePrev').textContent = i > 0 ? `← ${KEYS[keys[i - 1]].name}` : '←';
   $('scaleNext').textContent = i < keys.length - 1 ? `${KEYS[keys[i + 1]].name} →` : '→';
 
-  const notes = scaleNotes(key, kind);
+  const { notes, main } = scaleNotes(key, kind);
+  const isMain = (j) => j >= main[0] && j <= main[1];
   const k = KEYS[key];
   const sopranoTwin = kind === 'alto' ? ORDER.soprano[i] : null;
   $('scaleTitle').textContent = k.name;
   const nSharps = Math.abs(k.count);
   $('scaleSub').textContent = [
     nSharps ? `${nSharps} ${k.count > 0 ? 'sharp' : 'flat'}${nSharps > 1 ? 's' : ''}: ${keySigNames(key)}` : 'No sharps or flats',
-    `low ${nameOf(notes[0])} up to ${nameOf(notes[notes.length - 1])}`,
+    `the scale: ${nameOf(notes[main[0]])} to ${nameOf(notes[main[1]])}, in color`,
+    `every note of the key from ${nameOf(notes[0])} up to ${nameOf(notes[notes.length - 1])}`,
     sopranoTwin ? `same fingers as the soprano's ${KEYS[sopranoTwin].name}` : null,
   ].filter(Boolean).join(' · ');
 
@@ -132,13 +137,18 @@ function draw() {
   const xs = notes.map((_, j) => x0 + j * COL + COL / 2);
   const W = x0 + notes.length * COL + LEFT;
   Object.assign(st, { notes, xs, x0, W, heard: null });
-  const top = -18, h = 168;
+  const top = -36, h = 186;
   let svg = `<svg viewBox="0 ${top} ${W} ${h}" xmlns="http://www.w3.org/2000/svg">`;
   svg += S.staffLines('treble', 4, W - 4) + sig.html;
   notes.forEach((n, j) => {
     const y = S.yTreble(n.step);
-    svg += `<g id="sn${j}" class="sNote">${S.ledgerLines('treble', n.step, xs[j])}${S.noteShape(xs[j], y, false, 4).html}</g>`;
+    svg += `<g id="sn${j}" class="sNote${isMain(j) ? '' : ' dim'}">${S.ledgerLines('treble', n.step, xs[j])}${S.noteShape(xs[j], y, false, 4).html}</g>`;
   });
+  // A bracket over the one-octave scale
+  const bx1 = xs[main[0]] - 14, bx2 = xs[main[1]] + 14, by = -20;
+  svg += `<path d="M${bx1} ${by + 7}V${by}H${bx2}V${by + 7}" fill="none" stroke="${BLUE}" stroke-width="2"/>` +
+    `<rect x="${(bx1 + bx2) / 2 - 64}" y="${by - 10}" width="128" height="20" fill="#fff"/>` +
+    `<text x="${(bx1 + bx2) / 2}" y="${by + 5}" text-anchor="middle" class="sBracket">${k.name} scale</text>`;
   svg += '<g id="sGhost"></g></svg>';
   $('scaleStaff').innerHTML = svg;
 
@@ -146,10 +156,13 @@ function draw() {
   const pct = (x) => `${(x / W) * 100}%`;
   $('scaleFingers').innerHTML = notes.map((n, j) => {
     const holes = recorderHoles(n.midi, kind);
-    return `<button class="sCol" id="sc${j}" style="left:${pct(xs[j] - COL / 2)};width:${pct(COL)}" data-midi="${n.midi}">` +
+    return `<button class="sCol${isMain(j) ? '' : ' dim'}" id="sc${j}" style="left:${pct(xs[j] - COL / 2)};width:${pct(COL)}" data-midi="${n.midi}">` +
       `${holes ? recorderMini(holes) : '<span class="sOut">—</span>'}<b>${nameOf(n)}</b></button>`;
   }).join('') + '<div class="sCol ghost hidden" id="scGhost"></div>';
   $('scaleBox').style.minWidth = `${Math.round(notes.length * 38 + 100)}px`;
+  // as tall as the tallest fingering, which depends on how wide the columns came out
+  const cols = [...$('scaleFingers').querySelectorAll('button.sCol')];
+  $('scaleFingers').style.height = `${Math.max(...cols.map((c) => c.offsetHeight)) + 4}px`;
   // Tap a note to hear it
   const shift = instrumentSetup('recorder', kind).transpose;
   for (const b of $('scaleFingers').querySelectorAll('button.sCol')) b.onclick = () => playTone(+b.dataset.midi + shift);
