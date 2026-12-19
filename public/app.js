@@ -466,23 +466,23 @@ function startRead() {
 // and whether they were held for their full length (worked out in readahead.js).
 function finishRead(r) {
   game.lastRun = r;
-  game.scored = false;
-  const notes = r.total ? Math.round((100 * r.hits) / (r.total + r.extra)) : 0;
-  const rhythm = r.rhythm;
-  // Stars need at least 4 bars, so quitting early can't earn them.
-  let stars = 0;
-  if (r.beats >= 16 && r.total >= 4) stars = readStars(notes, rhythm);
-  if (r.beats >= 16 && r.total >= 4) {
-    game.scored = true;
-    progress.history.push({ t: Date.now(), path: game.level.path, n: game.index, notes, rhythm, stars, v: 2, x: game.speedX, test: game.test || undefined, warmup: game.warmup || undefined });
-    if (game.test && stars > (progress.tests[game.level.path][game.index] || 0)) progress.tests[game.level.path][game.index] = stars;
-    if (progress.history.length > 1000) progress.history.splice(0, progress.history.length - 1000);
-    saveProgress();
-  }
+  // Ended early: everything after the quit counts as missed, so both scores shrink to the
+  // share of the round you played. (Lines are written as you go, so the notes you didn't
+  // reach don't exist yet to mark one by one.) Quitting before playing anything skips
+  // scoring altogether: quitReadAhead goes straight back to the menu.
+  const played = r.quit ? Math.max(0, Math.min(1, r.beats / r.totalBeats)) : 1;
+  const notes = r.total ? Math.round((100 * r.hits * played) / (r.total + r.extra)) : 0;
+  const rhythm = Math.round(r.rhythm * played);
+  const stars = readStars(notes, rhythm);
+  game.scored = true;
+  progress.history.push({ t: Date.now(), path: game.level.path, n: game.index, notes, rhythm, stars, v: 2, x: game.speedX, test: game.test || undefined, warmup: game.warmup || undefined, quit: r.quit || undefined });
+  if (game.test && stars > (progress.tests[game.level.path][game.index] || 0)) progress.tests[game.level.path][game.index] = stars;
+  if (progress.history.length > 1000) progress.history.splice(0, progress.history.length - 1000);
+  saveProgress();
   showResults({
     stars,
     title:
-      !(r.beats >= 16 && r.total >= 4) ? 'Too short to score' :
+      r.quit && !stars ? 'Round ended early' :
       game.warmup ? (Math.min(notes, rhythm) >= 90 ? 'Nicely warmed up' : 'Warming up') :
       game.test ? (stars === 3 ? (atTempo(game.speedX) ? '🥇 Gold trophy!' : 'All three stars!') : stars ? 'Test passed!' : 'Not this time') :
       notes === 100 && rhythm === 100 ? 'Perfect!' :
@@ -544,6 +544,8 @@ function startLevel(mode, index, skipIntro = false, test = false, warmup = false
 function beginRound() {
   const { mode, level } = game;
   $('streak').textContent = ''; // only note-by-note keeps a streak
+  game.marks ??= [];
+  renderMarks(); // hides the last note-by-note round's dots and hearts in read ahead
   // The keyboard takes note names; read-ahead levels give white-key steps.
   const kb = mode === 'read' ? { clef: level.clef, lo: stepName(level.lo - 1), hi: stepName(level.hi + 1) } : level;
   const setup = instSetup();

@@ -197,7 +197,7 @@ export function quitReadAhead() {
     stopReadAhead();
     return false;
   }
-  finish();
+  finish(true);
   return true;
 }
 
@@ -670,7 +670,8 @@ export function readAheadNote(midi, timeMs) {
   fb.textContent = early ? 'Too early' : `Extra note: ${midiName(midi)}`;
 }
 
-function finish() {
+// quit: ended early with the ✕ button, so the rest of the round counts as missed.
+function finish(quit = false) {
   const r = run;
   stopReadAhead();
   lastRound = r; // for the replay, on the page as you left it
@@ -688,6 +689,8 @@ function finish() {
   r.onFinish({
     total: r.judged,
     beats: Math.min(r.totalBeats, end), // how much of the round was played
+    totalBeats: r.totalBeats,
+    quit,
     hits: r.hits,
     onTime: r.onTime,
     extra: r.extra,
