@@ -16,6 +16,21 @@ const RECORDER_SHAPES = {
   A4: 'xxxooooo', Bb4: 'xxoxxooo', B4: 'xxoooooo', C5: 'xoxooooo', 'C#5': 'oxxooooo', D5: 'ooxooooo',
   E5: 'hxxxxxoo', F5: 'hxxxxoxo', 'F#5': 'hxxxoxoo', G5: 'hxxxoooo', A5: 'hxxooooo',
 };
+// Every note from low C to high C, by the soprano's written MIDI number, sharps and flats
+// included (h on the thumb: pinched). The lessons' shapes above are the same where they overlap.
+const RECORDER_CHROMATIC = {
+  60: 'xxxxxxxx', 61: 'xxxxxxxh', 62: 'xxxxxxxo', 63: 'xxxxxxho', 64: 'xxxxxxoo', 65: 'xxxxxoxx',
+  66: 'xxxxoxxo', 67: 'xxxxoooo', 68: 'xxxoxxho', 69: 'xxxooooo', 70: 'xxoxxooo', 71: 'xxoooooo',
+  72: 'xoxooooo', 73: 'oxxooooo', 74: 'ooxooooo', 75: 'ooxxxxxo', 76: 'hxxxxxoo', 77: 'hxxxxoxo',
+  78: 'hxxxoxoo', 79: 'hxxxoooo', 80: 'hxxoxooo', 81: 'hxxooooo', 82: 'hxxoxxxo', 83: 'hxxoxxoo',
+  84: 'hxooxxoo',
+};
+// Holes for a written note (MIDI) on a soprano or alto, or null past the chart.
+// The alto's shapes are the soprano's a fifth lower: its F is the soprano's C.
+export const recorderHoles = (midi, kind) => RECORDER_CHROMATIC[kind === 'alto' ? midi - 5 : midi] || null;
+// Written range, in MIDI: the bottom note, the top of the comfortable range, the top of the chart.
+export const RECORDER_RANGE = { soprano: [60, 81, 84], alto: [65, 86, 89] };
+
 // The same shape on an alto plays a fifth lower: soprano C → alto F.
 const ALTO_NAME = {
   C4: 'F4', D4: 'G4', E4: 'A4', F4: 'Bb4', 'F#4': 'B4', G4: 'C5', A4: 'D5', Bb4: 'Eb5', B4: 'E5',
@@ -324,7 +339,7 @@ export function fingeringSVG(inst, recorderKind, note) {
   if (inst === 'recorder') {
     const shape = recorderKind === 'alto'
       ? Object.keys(ALTO_NAME).find((k) => ALTO_NAME[k] === name) : name;
-    const holes = shape && RECORDER_SHAPES[shape];
+    const holes = (shape && RECORDER_SHAPES[shape]) || recorderHoles(note.midi, recorderKind);
     return holes ? recorderSVG(holes) : '';
   }
   if (inst === 'guitar') {
@@ -363,6 +378,24 @@ function recorderSVG(h) {
   s += '<text x="136" y="112" class="fpLabel">left</text>';
   s += '<path d="M124 174 L130 174 L130 278 L124 278" fill="none" stroke="#ccc" stroke-width="2"/>';
   s += '<text x="136" y="230" class="fpLabel">right</text>';
+  return s + '</svg>';
+}
+
+// A small fingering chart for a row of notes: thumb hole on the left, holes 1–7 down the
+// front, a dashed line between the hands. Drawn in currentColor, so it can be highlighted.
+export function recorderMini(h) {
+  const ys = [26, 42, 58, 82, 98, 115, 133];
+  let s = '<svg viewBox="0 0 36 146" class="recMini" xmlns="http://www.w3.org/2000/svg">';
+  s += '<rect x="13" y="4" width="20" height="138" rx="9" fill="none" stroke="currentColor" stroke-opacity=".3"/>';
+  const dot = (cx, cy, r, fill) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.4"/>`;
+  s += dot(6, 14, 5, h[0] === 'x');
+  if (h[0] === 'h') s += '<path d="M6 9a5 5 0 0 1 0 10z" fill="currentColor"/>';
+  for (let i = 0; i < 7; i++) {
+    const c = h[i + 1], y = ys[i];
+    if (i >= 5) s += dot(19, y, 3.6, c !== 'o') + dot(28, y, 2.6, c === 'x'); // half: the big one only, like recorderSVG
+    else s += dot(23, y, 5.4, c === 'x');
+  }
+  s += '<line x1="15" y1="70" x2="31" y2="70" stroke="currentColor" stroke-opacity=".3" stroke-dasharray="2 2"/>';
   return s + '</svg>';
 }
 

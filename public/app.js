@@ -6,6 +6,7 @@ import { levelFor, MAX_LEVEL, migrateLevelV3, migrateLevelV4, migrateLevelV5, mi
 import { startCheck, stopCheck, checkNote, checkRunning } from './check.js?v=dev';
 import { INSTRUMENTS, instrumentSetup, fingeringSVG } from './instruments.js?v=dev';
 import { startMic, stopMic, micRunning, heardPitch, takeRecording } from './pitch.js?v=dev';
+import { openScales } from './scales.js?v=dev';
 import { startReadAhead, stopReadAhead, quitReadAhead, readAheadNote, readAheadRelease, readAheadRunning, playReplay, stopReplay, onReplayStop, replayPlaying } from './readahead.js?v=dev';
 
 // ---------- Modes and levels ----------
@@ -814,6 +815,7 @@ function renderMenu() {
   picker('instruments', Object.keys(INSTRUMENTS), progress.instrument, (k) => INSTRUMENTS[k].name, (k) => { progress.instrument = k; });
   picker('recorderKinds', ['soprano', 'alto'], progress.recorder, (k) => (k === 'alto' ? 'Alto (F)' : 'Soprano (C)'), (k) => { progress.recorder = k; });
   $('recorderKinds').classList.toggle('hidden', progress.instrument !== 'recorder');
+  $('scalesBtn').classList.toggle('hidden', progress.instrument !== 'recorder');
   picker('pianoInputs', ['midi', 'mic'], progress.pianoInput, (k) => (k === 'mic' ? '🎤 Microphone' : '🎹 MIDI cable'), (k) => { progress.pianoInput = k; });
   $('pianoInputRow').classList.toggle('hidden', !!setup);
   $('fingersLabel').textContent = setup ? 'Fingering pictures' : 'Finger numbers';
@@ -911,6 +913,7 @@ function renderPath() {
   $('testBtn').onclick = () => startLevel('read', n, false, true);
   $('warmBtn').onclick = () => { startLevel('read', warmupLevel(path, n), false, false, true); game.realLevel = n; };
   $('allLevels').onclick = () => renderSyllabus();
+  $('scalesBtn').onclick = () => openScales(progress.recorder, (kind) => { progress.recorder = kind; saveProgress(); renderMenu(); });
 
   renderProgress(path);
 }

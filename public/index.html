@@ -21,6 +21,7 @@
   <main class="menuBody">
     <div id="instruments" class="seg instruments"></div>
     <div id="recorderKinds" class="seg small"></div>
+    <button id="scalesBtn" class="scalesBtn hidden"><span class="scalesIcon">🎼</span><span><b>Notes &amp; scales</b><small>Every scale with its fingerings. Play along and see what you're playing.</small></span><span class="scalesGo">→</span></button>
 
     <div id="readMenu">
       <div id="clefs" class="clefTabs"></div>
@@ -93,6 +94,32 @@
   <div id="keyboard" class="keyboard"></div>
 </section>
 
+
+<!-- Notes and scales: every scale with its fingerings, the microphone lighting up what you play -->
+<section id="scales" class="screen hidden">
+  <header class="top">
+    <button id="scalesBack" class="ghost quit">←</button>
+    <h1 class="sylTitle">Notes &amp; scales</h1>
+    <div id="scaleKinds" class="seg small"></div>
+  </header>
+  <main class="scalesBody">
+    <div id="scaleKeys" class="seg small scaleKeys"></div>
+    <div class="scaleCard">
+      <h2 id="scaleTitle"></h2>
+      <p id="scaleSub" class="sub"></p>
+      <div class="scaleScroll"><div id="scaleBox" class="scaleBox">
+        <div id="scaleStaff" class="scaleStaff"></div>
+        <div id="scaleFingers" class="scaleFingers"></div>
+      </div></div>
+      <div class="scaleMic"><span id="scaleHeard">🎤</span><div class="micMeter"><div id="scaleLevel"></div></div></div>
+      <p class="scaleHint">Play any note: it lights up in the scale, or shows up in between if it isn't in this key. Tap a fingering to hear the note.</p>
+    </div>
+    <div class="scaleNav">
+      <button id="scalePrev" class="btn"></button>
+      <button id="scaleNext" class="btn"></button>
+    </div>
+  </main>
+</section>
 
 <!-- Timing check: play middle C on every click -->
 <section id="check" class="screen hidden">
