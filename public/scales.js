@@ -8,7 +8,7 @@ import { $, show, playTone } from './ui.js?v=dev';
 import * as S from './staff.js?v=dev';
 import { makeNote, LETTERS } from './notes.js?v=dev';
 import { KEYS, keyAccidentals } from './curriculum.js?v=dev';
-import { recorderHoles, recorderMini, RECORDER_RANGE, instrumentSetup } from './instruments.js?v=dev';
+import { recorderHoles, recorderMini, RECORDER_RANGE, fluteKeys, fluteMini, FLUTE_RANGE, instrumentSetup } from './instruments.js?v=dev';
 import { startMic, stopMic, heardPitch } from './pitch.js?v=dev';
 
 // Easiest first. The alto's list is the soprano's a fifth lower: the same fingers in the same
@@ -16,9 +16,17 @@ import { startMic, stopMic, heardPitch } from './pitch.js?v=dev';
 const ORDER = {
   soprano: ['C', 'G', 'F', 'D', 'Bb', 'A', 'Eb', 'E'],
   alto: ['F', 'C', 'Bb', 'G', 'Eb', 'D', 'Ab', 'A'],
+  flute: ['F', 'Bb', 'Eb', 'C', 'G', 'D', 'A', 'Ab', 'E', 'Db', 'B', 'Gb'],
 };
+// kind is 'soprano' or 'alto' (recorders) or 'flute'.
+const setupFor = (kind) => (kind === 'flute' ? instrumentSetup('flute') : instrumentSetup('recorder', kind));
+// The small fingering picture for a written note, or null past the chart.
+function fingeringMini(midi, kind) {
+  const shape = kind === 'flute' ? fluteKeys(midi) : recorderHoles(midi, kind);
+  return shape && (kind === 'flute' ? fluteMini(shape) : recorderMini(shape));
+}
 const STORE = 'sightReading.scales';
-const saved = JSON.parse(localStorage.getItem(STORE) || '{}'); // key shown, by recorder
+const saved = JSON.parse(localStorage.getItem(STORE) || '{}'); // key shown, by instrument
 const COL = 62; // drawing units per note
 const LEFT = 30; // room before the first note, for a note below it
 const BLUE = '#1899d6';
@@ -28,11 +36,11 @@ let st = null; // { kind, key, notes, xs, x0, W, onBack, heard }
 const accText = (a) => (a === 1 ? '♯' : a === -1 ? '♭' : '');
 const nameOf = (n) => LETTERS[n.letter] + accText(n.acc);
 
-// Every note of the key the recorder can play: from its bottom note up to the top of its
+// Every note of the key the instrument can play: from its bottom note up to the top of its
 // comfortable range, or a full octave above the lowest tonic if that goes higher (as far as
 // the chart goes). main: the first and last index of that one-octave scale, tonic to tonic.
 function scaleNotes(key, kind) {
-  const [lo, comfy, max] = RECORDER_RANGE[kind];
+  const [lo, comfy, max] = kind === 'flute' ? FLUTE_RANGE : RECORDER_RANGE[kind];
   const acc = keyAccidentals(key);
   const at = (step) => makeNote(step, acc[((step % 7) + 7) % 7]);
   const t = LETTERS.indexOf(KEYS[key].tonic);
@@ -95,6 +103,8 @@ function draw() {
   // Soprano / alto
   const kinds = $('scaleKinds');
   kinds.innerHTML = '';
+  kinds.classList.toggle('hidden', kind === 'flute');
+  $('scaleLegend').classList.toggle('hidden', kind !== 'flute');
   for (const k of ['soprano', 'alto']) {
     const b = document.createElement('button');
     b.textContent = k === 'alto' ? 'Alto (F)' : 'Soprano (C)';
@@ -155,16 +165,16 @@ function draw() {
   // The fingering under each note, lined up with it
   const pct = (x) => `${(x / W) * 100}%`;
   $('scaleFingers').innerHTML = notes.map((n, j) => {
-    const holes = recorderHoles(n.midi, kind);
+    const pic = fingeringMini(n.midi, kind);
     return `<button class="sCol${isMain(j) ? '' : ' dim'}" id="sc${j}" style="left:${pct(xs[j] - COL / 2)};width:${pct(COL)}" data-midi="${n.midi}">` +
-      `${holes ? recorderMini(holes) : '<span class="sOut">—</span>'}<b>${nameOf(n)}</b></button>`;
+      `${pic || '<span class="sOut">—</span>'}<b>${nameOf(n)}</b></button>`;
   }).join('') + '<div class="sCol ghost hidden" id="scGhost"></div>';
   $('scaleBox').style.minWidth = `${Math.round(notes.length * 38 + 100)}px`;
   // as tall as the tallest fingering, which depends on how wide the columns came out
   const cols = [...$('scaleFingers').querySelectorAll('button.sCol')];
   $('scaleFingers').style.height = `${Math.max(...cols.map((c) => c.offsetHeight)) + 4}px`;
   // Tap a note to hear it
-  const shift = instrumentSetup('recorder', kind).transpose;
+  const shift = setupFor(kind).transpose;
   for (const b of $('scaleFingers').querySelectorAll('button.sCol')) b.onclick = () => playTone(+b.dataset.midi + shift);
 }
 
@@ -176,7 +186,7 @@ const keySigNames = (key) => {
 
 // ---------- Listening ----------
 function listen() {
-  const setup = instrumentSetup('recorder', st.kind);
+  const setup = setupFor(st.kind);
   const shift = setup.transpose; // the microphone hears sounding pitch; the music is written
   const status = $('scaleHeard');
   status.textContent = '🎤 Starting the microphone…';
@@ -198,7 +208,7 @@ function heardText(hz, shift) {
   const exact = 69 + 12 * Math.log2(hz / 440);
   const midi = Math.round(exact);
   const cents = Math.round((exact - midi) * 100);
-  const n = spell(midi - shift, st.key);
+  const n = st.notes.find((x) => x.midi === midi - shift) || spell(midi - shift, st.key); // C♭ in G♭ major, not B
   const tune = Math.abs(cents) <= 10 ? 'in tune' : `${Math.abs(cents)}¢ ${cents > 0 ? 'sharp' : 'flat'}`;
   const inKey = st.notes.some((x) => x.midi === midi - shift) || st.notes.some((x) => (x.midi - (midi - shift)) % 12 === 0);
   return `🎤 ${n ? nameOf(n) : '?'} · ${tune}${inKey ? '' : ` · not in ${KEYS[st.key].name}`}`;
@@ -229,9 +239,9 @@ function light(m) {
   const sign = n.acc === keyAcc ? '' : n.acc === 0
     ? `<text x="${x - 21}" y="${y + 8}" font-size="26" fill="${BLUE}">♮</text>` : S.accidental(x - 21, y, n.acc, BLUE);
   ghost.innerHTML = `<g style="color:${BLUE}" opacity=".85">${S.ledgerLines('treble', n.step, x)}${sign}${S.noteShape(x, y, false, 4).html}</g>`;
-  const holes = recorderHoles(m, st.kind);
+  const pic = fingeringMini(m, st.kind);
   gcol.style.left = `${((x - COL / 2) / W) * 100}%`;
   gcol.style.width = `${(COL / W) * 100}%`;
-  gcol.innerHTML = `${holes ? recorderMini(holes) : '<span class="sOut">out of range</span>'}<b>${nameOf(n)}</b>`;
+  gcol.innerHTML = `${pic || '<span class="sOut">out of range</span>'}<b>${nameOf(n)}</b>`;
   gcol.classList.remove('hidden');
 }

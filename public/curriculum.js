@@ -16,6 +16,9 @@ export const KEYS = {
   Eb: { name: 'E♭ major', tonic: 'E', count: -3 },
   E: { name: 'E major', tonic: 'E', count: 4 },
   Ab: { name: 'A♭ major', tonic: 'A', count: -4 },
+  B: { name: 'B major', tonic: 'B', count: 5 },
+  Db: { name: 'D♭ major', tonic: 'D', count: -5 },
+  Gb: { name: 'G♭ major', tonic: 'G', count: -6 },
   // Minor keys (natural minor): same key signature as the major key three half steps up.
   Am: { name: 'A minor', tonic: 'A', count: 0, minor: true },
   Em: { name: 'E minor', tonic: 'E', count: 1, minor: true },

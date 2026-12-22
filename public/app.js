@@ -815,13 +815,24 @@ function renderMenu() {
   picker('instruments', Object.keys(INSTRUMENTS), progress.instrument, (k) => INSTRUMENTS[k].name, (k) => { progress.instrument = k; });
   picker('recorderKinds', ['soprano', 'alto'], progress.recorder, (k) => (k === 'alto' ? 'Alto (F)' : 'Soprano (C)'), (k) => { progress.recorder = k; });
   $('recorderKinds').classList.toggle('hidden', progress.instrument !== 'recorder');
-  $('scalesBtn').classList.toggle('hidden', progress.instrument !== 'recorder');
+  const flute = progress.instrument === 'flute';
+  $('scalesBtn').classList.toggle('hidden', progress.instrument !== 'recorder' && !flute);
+  $('scalesBtn').onclick = () => (flute
+    ? openScales('flute', () => renderMenu())
+    : openScales(progress.recorder, (kind) => { progress.recorder = kind; saveProgress(); renderMenu(); }));
   picker('pianoInputs', ['midi', 'mic'], progress.pianoInput, (k) => (k === 'mic' ? '🎤 Microphone' : '🎹 MIDI cable'), (k) => { progress.pianoInput = k; });
   $('pianoInputRow').classList.toggle('hidden', !!setup);
   $('fingersLabel').textContent = setup ? 'Fingering pictures' : 'Finger numbers';
   const chip = $('midiChip');
   if (setup) { chip.textContent = `🎤 ${setup.label}`; chip.classList.add('on'); }
   else if (chip.dataset.midi) { chip.textContent = chip.dataset.midi; chip.classList.toggle('on', chip.textContent.startsWith('🎹')); }
+  // The flute only has Notes & scales: no lessons, so none of their settings either.
+  $('settingsCard').classList.toggle('hidden', flute);
+  if (flute) {
+    for (const id of ['readMenu', 'progressCard', 'notesMenu', 'speedCard']) $(id).classList.add('hidden');
+    show('menu');
+    return;
+  }
   // Piano and recorder play a level path; guitar only has its note-by-note lessons for now.
   const mode = setup && !setup.course ? 'notes' : 'read';
   const m = MODES[mode];
@@ -913,7 +924,6 @@ function renderPath() {
   $('testBtn').onclick = () => startLevel('read', n, false, true);
   $('warmBtn').onclick = () => { startLevel('read', warmupLevel(path, n), false, false, true); game.realLevel = n; };
   $('allLevels').onclick = () => renderSyllabus();
-  $('scalesBtn').onclick = () => openScales(progress.recorder, (kind) => { progress.recorder = kind; saveProgress(); renderMenu(); });
 
   renderProgress(path);
 }

@@ -51,7 +51,7 @@
       <div class="row"><span class="label">Speed</span><div id="speeds" class="seg small"></div></div>
     </div>
 
-    <details class="card settings">
+    <details id="settingsCard" class="card settings">
       <summary>⚙️ Settings</summary>
       <div class="row" id="clickRow"><span class="label">Metronome</span><div id="clicks" class="seg small"></div></div>
       <div class="row" id="clickVolRow"><span class="label">Metronome volume</span><div id="clickVols" class="seg small"></div></div>
@@ -113,6 +113,7 @@
       </div></div>
       <div class="scaleMic"><span id="scaleHeard">🎤</span><div class="micMeter"><div id="scaleLevel"></div></div></div>
       <p class="scaleHint">Play any note: it lights up in the scale, or shows up in between if it isn't in this key. Tap a fingering to hear the note.</p>
+      <p id="scaleLegend" class="scaleHint hidden">Dark keys are pressed. From the top: left thumb (at the side), left 1 2 3, left pinky G♯ (at the other side), right 1 2 3, then the right pinky's three keys: E♭, C♯, C.</p>
     </div>
     <div class="scaleNav">
       <button id="scalePrev" class="btn"></button>

@@ -2,7 +2,7 @@
 // and the little diagram that shows it. Notes are written pitch (what's on the staff);
 // `transpose` is how far the sound is from the written note, in semitones:
 //   soprano recorder sounds an octave higher than written, guitar an octave lower,
-//   alto recorder sounds as written.
+//   alto recorder and flute sound as written.
 
 import { KEYS, keyAccidentals, rhythmPatterns, CADENCES } from './curriculum.js?v=dev';
 import { parseNote, makeNote, LETTERS } from './notes.js?v=dev';
@@ -258,6 +258,39 @@ const GUITAR_LESSONS = [
     tip: 'Two more keys. D major has two sharps, F♯ and C♯; A minor has none.' },
 ];
 
+// ---------- Flute ----------
+// Standard (Boehm) fingering, by sounding pitch, so C♯ and D♭ share one. Left hand | right hand:
+// t = thumb, 1 2 3 = index, middle, ring, g = pinky on the G♯ key;
+// e, s, c = right pinky on the E♭, low C♯ and low C keys. Only the pressed keys are listed.
+const FLUTE_SHAPES = {
+  C4: 't123|123c', 'C#4': 't123|123s', D4: 't123|123', Eb4: 't123|123e', E4: 't123|12e', F4: 't123|1e',
+  'F#4': 't123|3e', G4: 't123|e', Ab4: 't123g|e', A4: 't12|e', Bb4: 't1|1e', B4: 't1|e',
+  C5: '1|e', 'C#5': '|e', D5: 't23|123', Eb5: 't23|123e', E5: 't123|12e', F5: 't123|1e',
+  'F#5': 't123|3e', G5: 't123|e', Ab5: 't123g|e', A5: 't12|e', Bb5: 't1|1e', B5: 't1|e',
+  C6: '1|e', 'C#6': '|e', D6: 't23|e', Eb6: 't123g|123e', E6: 't12|12e', F6: 't13|1e',
+  'F#6': 't13|3e', G6: '123|e', Ab6: '23g|e', A6: '2|1e',
+};
+const FLUTE_BY_MIDI = Object.fromEntries(Object.entries(FLUTE_SHAPES).map(([name, sh]) => [parseNote(name).midi, sh]));
+export const fluteKeys = (midi) => FLUTE_BY_MIDI[midi] || null;
+export const FLUTE_RANGE = [60, 93, 93]; // like RECORDER_RANGE: low C to high A
+
+// A small fingering chart, the flute upright with the mouthpiece end at the top: left hand
+// (thumb at the left, G♯ pinky key at the right), a dashed line, right hand, and the right
+// pinky's three keys at the bottom. Same size and colors as recorderMini.
+export function fluteMini(shape) {
+  const [left, right] = shape.split('|');
+  const dot = (cy, on) => `<circle cx="21" cy="${cy}" r="5.4" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.4"/>`;
+  const lever = (x, y, w, h, on) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2.5" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.4"/>`;
+  let s = '<svg viewBox="0 0 36 146" class="recMini" xmlns="http://www.w3.org/2000/svg">';
+  s += '<rect x="12" y="2" width="18" height="142" rx="6" fill="none" stroke="currentColor" stroke-opacity=".3"/>';
+  s += lever(2, 7, 6.5, 14, left.includes('t'));
+  ['1', '2', '3'].forEach((f, i) => { s += dot(14 + i * 15, left.includes(f)) + dot(74 + i * 15, right.includes(f)); });
+  s += lever(28, 51, 7, 9, left.includes('g'));
+  s += '<line x1="14" y1="64" x2="28" y2="64" stroke="currentColor" stroke-opacity=".3" stroke-dasharray="2 2"/>';
+  ['e', 's', 'c'].forEach((k, i) => { s += lever(15, 114 + i * 10, 12, 7, right.includes(k)); });
+  return s + '</svg>';
+}
+
 // ---------- Instruments ----------
 const nameOf = (shape, kind) => (kind === 'alto' ? ALTO_NAME[shape] : shape);
 const pretty = (n) => n.replace('#', '♯').replace(/b(?=\d)/, '♭').replace(/\d/, '');
@@ -309,6 +342,7 @@ export const INSTRUMENTS = {
   piano: { name: 'Piano' },
   recorder: { name: 'Recorder' },
   guitar: { name: 'Guitar' },
+  flute: { name: 'Flute' },
 };
 
 // The lessons, sound offset and lowest sounding note for a non-piano instrument.
@@ -326,6 +360,9 @@ export function instrumentSetup(inst, recorderKind = 'soprano') {
   }
   if (inst === 'guitar') {
     return { key: 'guitar', label: 'Guitar', levels: guitarLevels(), transpose: -12, lowest: 40 }; // E2
+  }
+  if (inst === 'flute') {
+    return { key: 'flute', label: 'Flute', levels: [], transpose: 0, lowest: 60 }; // C4; no lessons, only Notes & scales
   }
   return null;
 }
